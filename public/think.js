@@ -48,9 +48,9 @@ export async function think(pet) {
   const options = shortlist(pet);
   try {
     const texts = options.map(name => actions[name].text);
-    const { action } = await send("/think", { needs: pet.needs, options: texts });
+    const { action, why } = await send("/think", { needs: pet.needs, options: texts });
     if (!action) {
-      mind.status = "Decided by instinct, to save the free AI limit";
+      mind.status = `Decided by instinct, ${why}`;
       return { action: options[0] };
     }
     mind.status = `Decided by ${mind.ai}`;

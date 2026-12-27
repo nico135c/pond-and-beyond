@@ -105,10 +105,25 @@ test("chatting is remembered, and enough moments give a trait", async t => {
   assert.deepEqual(duck.moments, []);
 });
 
+test("a chat waits when Gemini's limit is almost over", async t => {
+  process.env.GEMINI_API_KEY = "test";
+  t.after(() => delete process.env.GEMINI_API_KEY);
+  t.mock.method(console, "error", () => {});
+  const answers = [
+    Response.json({ error: { details: [{ violations: [{ quotaId: "RequestsPerMinute" }] }, { retryDelay: "0.05s" }] } }, { status: 429 }),
+    Response.json({ candidates: [{ content: { parts: [{ text: "Quack!" }] } }] }),
+  ];
+  t.mock.method(globalThis, "fetch", async () => answers.shift());
+  assert.deepEqual(await askWithBackup([]), { answer: "Quack!", by: "Gemini" });
+});
+
 test("with a key the duck uses Gemini, but not for every choice", async t => {
   process.env.GEMINI_API_KEY = "test";
   t.after(() => delete process.env.GEMINI_API_KEY);
-  const answers = [Response.json({ candidates: [{ content: { parts: [{ text: '{"action":"rest"}' }] } }] }), Response.json({}, { status: 429 })];
+  const answers = [Response.json({ candidates: [{ content: { parts: [{ text: '{"action":"rest"}' }] } }] }), Response.json({ error: { details: [
+    { violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" }] }, { retryDelay: "90s" },
+  ] } }, { status: 429 }), Response.json({ candidates: [{ content: { parts: [{ text: "Quack" }] } }] })];
+  t.mock.method(console, "error", () => {});
   const fetch = t.mock.method(globalThis, "fetch", async () => answers.shift());
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
 
@@ -122,13 +137,19 @@ test("with a key the duck uses Gemini, but not for every choice", async t => {
   t.mock.timers.tick(61 * 1000);
   assert.equal(mayChoose(), true);
   t.mock.timers.tick(61 * 1000);
-  await assert.rejects(ask([], {}), /limit/);
-  assert.equal(mayChoose(), false); // the limit was hit, so choices wait longer
+  await assert.rejects(ask([]), /limit per minute/);
+  t.mock.timers.tick(89 * 1000);
+  assert.equal(mayChoose(), false); // Gemini said to wait 90 seconds
+  await assert.rejects(ask([]), /limit per minute/);
+  assert.equal(fetch.mock.callCount(), 2); // that one never went to Gemini
+  t.mock.timers.tick(2 * 1000);
+  assert.equal(await ask([]), "Quack");
 });
 
 test("the local AI answers the chat when Gemini can't", async t => {
   process.env.GEMINI_API_KEY = "test";
   t.after(() => delete process.env.GEMINI_API_KEY);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 60 * 60 * 1000 }); // after the limit in the test above
   let ollamaRuns = true;
   t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", async url => {
@@ -140,7 +161,7 @@ test("the local AI answers the chat when Gemini can't", async t => {
   assert.equal(answer, "Quack!");
   assert.match(by, /local AI/);
   ollamaRuns = false;
-  await assert.rejects(askWithBackup([]), /Gemini limit/);
+  await assert.rejects(askWithBackup([]), /Gemini's free limit is used up/);
 });
 
 test("the duck does what you ask, but only if it is possible", async t => {

@@ -161,6 +161,7 @@ export async function askForSomething(duck, needs, things, open) {
   if (open.length >= MAX_REQUESTS) throw new Error(`there are ${MAX_REQUESTS} open requests already, so build one or say no first`);
   const had = [...things, ...duck.requests.map(request => request.name)];
   const text = description => ({ type: "string", description });
+  duck.askedAt = Date.now(); // before asking, so a failed request also waits its turn
   const { name, use, why } = await ask([
     {
       role: "system",
@@ -175,7 +176,6 @@ export async function askForSomething(duck, needs, things, open) {
     why: text("Why you want it. One short sentence, said by you as the duck"),
   }));
   if (!/[a-z0-9]/i.test(name) || !use) throw new Error("that request made no sense");
-  duck.askedAt = Date.now();
   if (had.some(old => old.toLowerCase() === name.toLowerCase())) throw new Error(`the duck asked for something that was there already: ${name}`);
   duck.requests.push({ name: name.slice(0, 40), use: use.slice(0, 60), why: String(why).slice(0, 200) });
 }

@@ -1,6 +1,8 @@
 // The online AI: Google's Gemini. Fast, and free up to a limit. It needs a key in the .env file, see README.md.
 const MODEL = "gemini-3.5-flash-lite";
 
+const MINUTE = 60 * 1000;
+
 export const NAME = "Gemini";
 
 export async function ask(messages, schema) {
@@ -21,10 +23,21 @@ export async function ask(messages, schema) {
   } catch (error) {
     throw new Error(error.name === "TimeoutError" ? "Gemini took too long" : "can't reach Gemini, is the internet working?");
   }
-  if (response.status === 429) throw Object.assign(new Error("the free Gemini limit is used up for now"), { limit: true });
   const answer = await response.json().catch(() => ({}));
+  if (response.status === 429) throw limitError(answer.error?.details ?? []);
   if (!response.ok) throw new Error(`Gemini said: ${answer.error?.message ?? response.status}`);
   const text = answer.candidates?.[0]?.content?.parts?.map(part => part.text ?? "").join("").trim();
   if (!text) throw new Error("Gemini gave no answer");
   return schema ? JSON.parse(text) : text;
+}
+
+// Gemini tells which limit was hit, and how long to wait. "wait" is in milliseconds.
+function limitError(details) {
+  const limits = details.flatMap(detail => detail.violations ?? []).map(({ quotaId }) => String(quotaId));
+  const delay = details.map(detail => parseFloat(detail.retryDelay) * 1000).find(Number.isFinite) ?? 0;
+  console.error(`Gemini limit reached: ${limits.join(", ") || "it didn't say which one"}`);
+  const [limit, wait] = limits.some(id => id.includes("PerDay")) ? ["free limit for today", 60 * MINUTE]
+    : limits.some(id => id.includes("PerMinute")) ? ["free limit per minute", delay || MINUTE]
+    : ["free limit", 5 * MINUTE];
+  return Object.assign(new Error(`Gemini's ${limit} is used up`), { wait: Math.max(wait, delay) });
 }

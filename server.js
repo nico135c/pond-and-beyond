@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { addMissingEffects, deleteAddedThings, isBuilt, loadThings, startThing } from "./things.js";
-import { aiName, mayChoose } from "./ai.js";
+import { aiName, mayChoose, whyInstinct } from "./ai.js";
 import { askForSomething, becomeAnyone, becomeSomeone, chooseEffects, chooseGender, decide, grow, reply, wantsToAsk } from "./brain.js";
 import { loadDuck, newDuck, saveDuck } from "./memory.js";
 
@@ -52,7 +52,8 @@ const MIND = {
     saveDuck(duck);
   },
   "/think": async ({ needs, options }) => {
-    if (!mayChoose()) return { action: null }; // instinct does this one
+    if (options.length < 2) return { action: null, why: "because only one thing made sense" }; // nothing to ask the AI
+    if (!mayChoose()) return { action: null, why: whyInstinct() };
     const action = await change(duck => decide(duck, needs, options));
     // The duck doesn't wait for these. The page shows what's new after the next decision.
     if (!duck.gender) change(chooseGender).catch(error => console.error(`No gender yet: ${error.message}`));

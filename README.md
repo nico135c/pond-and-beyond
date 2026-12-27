@@ -44,7 +44,7 @@ Without an AI the duck lives on instinct: simple sums that pick what it needs mo
 2. Run `cp .env.example .env` and put the key after `GEMINI_API_KEY=` in `.env`. The dot in the name matters.
 3. Restart the server.
 
-Never share the key or put it in the code. Git ignores `.env`, so it stays on your computer. To save the free limit, Gemini makes at most one choice a minute, and instinct makes the others.
+Never share the key or put it in the code. Git ignores `.env`, so it stays on your computer. To save the free limit, Gemini makes at most one choice a minute, and instinct makes the others. When a limit is hit, the page says which one, and the game leaves Gemini alone until it may ask again.
 
 **Local AI (slow, private, no limit)**
 
