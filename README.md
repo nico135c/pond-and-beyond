@@ -2,6 +2,8 @@
 
 A little duck lives by a pond in a tiny 3D world, and an AI decides what the duck does. When the duck wants something new, it asks for it. You build it, and the duck can use it.
 
+The world is a small round planet at sunset, drawn in big pixels with few colours and dark outlines, like an old console game with a modern finish.
+
 ## Goals
 
 - **The duck leads.** What gets added comes from what the duck asks for, not from a fixed plan. The world started as one duck and one pond, and grows out of the duck's own wishes.
@@ -87,7 +89,7 @@ You can also make a folder yourself, for things the duck didn't ask for. Delete 
 - `pose` can be `sleep`, `eat` or left out.
 - `path` makes the duck follow a route, such as down a slide: `"path": [{ "at": 0, "x": 0, "y": 1, "z": 0 }, { "at": 2, "x": 2, "y": 0, "z": 0 }]`. Each point says where the duck is `at` that many seconds: `x` and `z` from the middle of the thing, and `y` above the ground there. The duck never goes below the ground or the water.
 
-`model.js` has a `makeModel()` function that returns what it looks like.
+`model.js` has a `makeModel()` function that returns what it looks like. Build it with `part()` from `shapes.js`, and it gets the colours, shading and outlines of the world by itself.
 
 ## Start over
 
@@ -105,7 +107,9 @@ The duck's name, colours, gender, traits, chat and requests are saved in `save.j
 | `public/pip.js` | The duck's needs, actions and instinct |
 | `public/think.js` | Connects the page to the duck's mind on the server |
 | `public/main.js` | Draws the world and moves the duck around |
+| `public/look.js` | The look of the world: colours, big pixels, outlines and the curve of the planet |
 | `public/terrain.js`, `duck.js`, `splash.js`, `shapes.js` | The models |
+| `public/style.css` | The look of the panels |
 | `public/things/` | One folder for each thing. Git only has `bed` and `food` |
 
 ## Good to know

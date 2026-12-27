@@ -1,11 +1,12 @@
 // Drops of water that fly up when the duck lands in the pond.
 import * as THREE from "three";
+import { COLORS } from "./look.js";
 
 const GRAVITY = 6;
 
 export function makeSplash(scene) {
   const drops = [];
-  const material = new THREE.MeshLambertMaterial({ color: "#d6f0fb" });
+  const material = new THREE.MeshBasicMaterial({ color: COLORS.foam });
   for (let i = 0; i < 24; i++) {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.05 + Math.random() * 0.05, 8, 6), material);
     mesh.visible = false;

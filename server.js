@@ -8,7 +8,7 @@ import { loadDuck, newDuck, saveDuck } from "./memory.js";
 
 const PUBLIC = join(import.meta.dirname, "public");
 const PORT = 3000;
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".json": "application/json" };
 
 try {
   process.loadEnvFile(join(import.meta.dirname, ".env"));

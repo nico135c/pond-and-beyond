@@ -4,35 +4,39 @@ import { pip, act, live, addThing, inPond, onPath } from "./pip.js";
 import { askNow, become, build, decline, mind, pronouns, say, startOver, think, wakeUp } from "./think.js";
 import { addTerrain, heightAt, obstacles, pushOut } from "./terrain.js";
 import { makeDuck, FLOAT_HEIGHT } from "./duck.js";
+import { join } from "./shapes.js";
 import { makeSplash } from "./splash.js";
+import { COLORS, makePicture, makeSky } from "./look.js";
 
 const SPEED = 2.5; // units per second
 const SWING_SPEED = 1.2; // how fast the camera goes round Pip, in radians per second
-const HORIZON = "#d5e8ec"; // the fog and the bottom of the sky share this, so the land fades into the sky
+const VIEW = 62; // nothing further away is drawn. The planet curves out of sight before that.
 
 // A Three.js world needs a scene (what exists), a camera (where you look from)
 // and a renderer (what draws it onto the page).
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(HORIZON, 18, 75); // starts at 18 units away, hides everything past 75
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 80);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+scene.fog = new THREE.Fog(COLORS.horizon, 18, VIEW - 4); // the same colour as the sky behind it
+const camera = new THREE.PerspectiveCamera(45, 1, 0.5, VIEW + 2);
+const renderer = new THREE.WebGLRenderer();
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.BasicShadowMap; // hard edges
 document.body.append(renderer.domElement);
+const picture = makePicture(renderer);
 
-scene.add(new THREE.HemisphereLight("#e8f4ff", "#8aa860", 1.7));
-const sun = new THREE.DirectionalLight("#fff0d0", 2.6);
+scene.add(new THREE.HemisphereLight("#fff4ea", "#b9a7d6", 2.1));
+const sun = new THREE.DirectionalLight("#ffd9a8", 2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.normalBias = 0.03;
 // Shadows are only drawn inside this box. The sun moves along with Pip, so the box does too.
 Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, far: 70 });
 scene.add(sun, sun.target);
 
-const sky = makeSky();
+const sky = makeSky(VIEW);
 scene.add(sky);
 const floating = []; // models in the pond, which bob on the water
 const things = await loadThings();
-addTerrain(scene, things);
+const terrain = addTerrain(scene, things);
 
 const { duck, animate, paint } = makeDuck();
 duck.position.set(pip.x, heightAt(pip.x, pip.z), pip.z);
@@ -45,7 +49,7 @@ async function loadThings() {
     for (const thing of await (await fetch("/things.json")).json()) {
       try {
         const { makeModel } = await import(`/things/${thing.id}/model.js`);
-        const model = makeModel();
+        const model = join(makeModel());
         model.position.set(thing.x, heightAt(thing.x, thing.z), thing.z);
         if (inPond(thing.x, thing.z)) floating.push(model);
         scene.add(model);
@@ -67,34 +71,28 @@ function climb(x, z) {
     * (1 - THREE.MathUtils.smoothstep(Math.hypot(x - thing.x, z - thing.z), thing.radius - 0.2, thing.radius + 0.2))));
 }
 
-// One meter for each need. The browser colours them green, yellow or red.
+// One meter for each need.
 const meters = {};
 for (const need in pip.needs) {
   const label = document.createElement("label");
-  meters[need] = Object.assign(document.createElement("meter"), { min: 0, max: 100, low: 25, high: 50, optimum: 100 });
+  meters[need] = Object.assign(document.createElement("meter"), { min: 0, max: 100 });
   label.append(need, meters[need]);
   document.getElementById("needs").append(label);
 }
-
-// A huge ball around the camera, coloured on the inside from horizon to blue.
-function makeSky() {
-  const ball = new THREE.SphereGeometry(78, 32, 32);
-  const points = ball.attributes.position;
-  const colors = [];
-  for (let i = 0; i < points.count; i++) {
-    const up = THREE.MathUtils.smoothstep(points.getY(i) / 78, 0.02, 0.45);
-    const color = new THREE.Color(HORIZON).lerp(new THREE.Color("#5fb0e6"), up);
-    colors.push(color.r, color.g, color.b);
+function showNeeds() {
+  for (const need in meters) {
+    const value = Math.round(pip.needs[need]);
+    if (meters[need].value === value) continue;
+    meters[need].value = value;
+    meters[need].style.setProperty("--full", `${value}%`);
+    meters[need].style.setProperty("--color", `var(--${value < 25 ? "red" : value < 50 ? "yellow" : "teal"})`);
   }
-  ball.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  return new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false }));
 }
 
 function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.setSize(innerWidth, innerHeight);
+  picture.resize(innerWidth, innerHeight);
 }
 addEventListener("resize", resize);
 resize();
@@ -119,9 +117,10 @@ function moveCamera(seconds) {
   camera.position.y = Math.max(watching.y + 4.2, heightAt(camera.position.x, camera.position.z) + 2);
   camera.lookAt(watching.x, watching.y + 1.3, watching.z);
   sky.position.copy(camera.position);
+  sky.rotation.y = angle; // the sun stays behind Pip
 
   sun.target.position.copy(watching).round();
-  sun.position.copy(sun.target.position).add({ x: -14, y: 20, z: 10 });
+  sun.position.copy(sun.target.position).add({ x: 12 * Math.cos(angle) - 16 * Math.sin(angle), y: 17, z: -12 * Math.sin(angle) - 16 * Math.cos(angle) });
 }
 
 // Looks for a tree close to the line from Pip to the camera.
@@ -180,11 +179,12 @@ renderer.setAnimationLoop(now => {
   animate(now / 1000, moving || climbing, swimming, pose, ride?.slope);
 
   if (started) live(pip, seconds, !moving);
-  for (const need in meters) meters[need].value = pip.needs[need];
+  showNeeds();
   if (started && !pip.doing && !thinking) decide();
 
   moveCamera(seconds);
-  renderer.render(scene, camera);
+  terrain.move(now / 1000, duck.position, swimming);
+  picture.draw(scene, camera);
 });
 
 // Walks Pip a bit towards the goal. Returns false once there.

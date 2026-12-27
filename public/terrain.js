@@ -1,5 +1,7 @@
 // Everything that doesn't move: hills, pond, trees, rocks, grass and flowers.
 import * as THREE from "three";
+import { COLORS, paint } from "./look.js";
+import { joinShapes } from "./shapes.js";
 import { PIP_SIZE, POND, WORLD_RADIUS } from "./pip.js";
 
 const LAND_SIZE = WORLD_RADIUS + 100; // from the middle to the edge. The fog hides the edge.
@@ -61,61 +63,81 @@ export function addTerrain(scene, things) {
     }
   };
 
-  const trunk = new THREE.CylinderGeometry(0.14, 0.24, 1.4, 7).translate(0, 0.6, 0);
+  const trunk = new THREE.CylinderGeometry(0.13, 0.2, 1.6, 6).translate(0, 0.7, 0);
   scatter(scene, 700, () => spot(18, LAND_SIZE, 0.35, true), [0.8, 1.7], [
-    [trunk, "#7b5538"],
-    [new THREE.ConeGeometry(1.25, 1.9, 9).translate(0, 1.9, 0), "#3f7d4a"],
-    [new THREE.ConeGeometry(1, 1.7, 9).translate(0, 2.9, 0), "#4a8c52"],
-    [new THREE.ConeGeometry(0.68, 1.4, 9).translate(0, 3.85, 0), "#5a9c5c"],
+    [trunk, COLORS.trunk],
+    [new THREE.ConeGeometry(1.15, 2.4, 8).translate(0, 2, 0), COLORS.pine],
+    [new THREE.ConeGeometry(0.8, 2, 8).translate(0, 3.4, 0), COLORS.pineTop],
   ]);
   scatter(scene, 400, () => spot(18, LAND_SIZE, 0.35, true), [0.8, 1.5], [
-    [trunk, "#80603f"],
-    [new THREE.IcosahedronGeometry(1.15, 1).translate(0, 2.2, 0), "#6fae4e"],
-    [new THREE.IcosahedronGeometry(0.8, 1).translate(0.7, 1.8, 0.3), "#7dbb58"],
-    [new THREE.IcosahedronGeometry(0.75, 1).translate(-0.6, 2.7, -0.2), "#86c25f"],
+    [trunk, COLORS.trunk],
+    [new THREE.SphereGeometry(1.2, 12, 9).translate(0, 2.4, 0), COLORS.ball],
+    [new THREE.SphereGeometry(0.75, 10, 7).translate(0.35, 3.4, 0.1), COLORS.ballTop],
   ]);
   scatter(scene, 250, () => spot(9, LAND_SIZE, 1), [0.2, 0.9], [
-    [new THREE.DodecahedronGeometry(1).scale(1.2, 0.7, 1), "#98a09c"],
+    [new THREE.DodecahedronGeometry(1).scale(1.2, 0.7, 1), COLORS.rock],
   ]);
-  scatter(scene, 14000, () => awayFromThings(() => spot(0, WORLD_RADIUS + 10)), [0.6, 1.4], [
-    [new THREE.ConeGeometry(0.05, 0.35, 3, 1, true).rotateX(0.2).translate(0, 0.15, 0), "#6fae49"],
-    [new THREE.ConeGeometry(0.05, 0.28, 3, 1, true).rotateZ(0.35).translate(-0.07, 0.12, 0), "#7dba52"],
+  scatter(scene, 5000, () => awayFromThings(() => spot(0, WORLD_RADIUS + 10)), [0.7, 1.4], [
+    [new THREE.ConeGeometry(0.07, 0.4, 3, 1, true).rotateX(0.2).translate(0, 0.17, 0), COLORS.blade],
   ], false);
-  for (const petals of ["#ffffff", "#ffd1e3", "#ffe27a"]) {
-    scatter(scene, 700, () => awayFromThings(() => spot(0, WORLD_RADIUS)), [0.7, 1.2], [
-      [new THREE.CylinderGeometry(0.012, 0.012, 0.3, 4).translate(0, 0.15, 0), "#5f9a45"],
-      [new THREE.SphereGeometry(0.085, 8, 5).scale(1, 0.45, 1).translate(0, 0.3, 0), petals],
-      [new THREE.SphereGeometry(0.035, 6, 4).translate(0, 0.335, 0), "#f0a92e"],
+  for (const petals of [COLORS.foam, COLORS.ballTop, COLORS.sand]) {
+    scatter(scene, 500, () => awayFromThings(() => spot(0, WORLD_RADIUS)), [0.8, 1.3], [
+      [new THREE.CylinderGeometry(0.02, 0.02, 0.35, 3).translate(0, 0.17, 0), COLORS.blade],
+      [new THREE.OctahedronGeometry(0.12).scale(1, 0.7, 1).translate(0, 0.38, 0), petals],
     ], false);
   }
-  scatter(scene, 70, () => awayFromThings(reedSpot), [0.7, 1.2], [
-    [new THREE.CylinderGeometry(0.02, 0.03, 1.3, 5).translate(0, 0.6, 0), "#6b9a48"],
-    [new THREE.CapsuleGeometry(0.055, 0.22, 3, 7).translate(0, 1.25, 0), "#7a4f2d"],
+  scatter(scene, 36, () => awayFromThings(reedSpot), [0.7, 1.2], [
+    [new THREE.CylinderGeometry(0.03, 0.04, 1.3, 4).translate(0, 0.6, 0), COLORS.blade],
+    [new THREE.CylinderGeometry(0.06, 0.06, 0.35, 6).translate(0, 1.25, 0), COLORS.trunk],
   ]);
+
+  return {
+    // Call this every frame.
+    move(seconds, duck, swimming) {
+      clock.time.value = seconds;
+      clock.duck.value.set(duck.x, duck.z);
+      clock.swimming.value = swimming ? 1 : 0;
+    },
+  };
 }
 
+// What the moving patterns on the ground and the water need to know.
+const clock = { time: { value: 0 }, duck: { value: new THREE.Vector2() }, swimming: { value: 0 } };
+
+// Lets a material colour each pixel by its spot in the world. "code" changes diffuseColor.
+function colorBySpot(material, code) {
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, clock);
+    for (const name of ["grass", "stripe", "sand", "water", "shine", "foam"]) shader.uniforms[name] = { value: new THREE.Color(COLORS[name]) };
+    shader.vertexShader = `varying vec2 at;\n${shader.vertexShader}`
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n at = (modelMatrix * vec4(position, 1.0)).xz;");
+    shader.fragmentShader = `varying vec2 at;
+      uniform vec2 duck;
+      uniform float time, swimming;
+      uniform vec3 grass, stripe, sand, water, shine, foam;
+      const vec2 pond = vec2(${POND.x.toFixed(2)}, ${POND.z.toFixed(2)});
+      const float radius = ${POND.radius.toFixed(2)};
+      ${shader.fragmentShader}`.replace("#include <color_fragment>", code);
+  };
+  return material;
+}
+
+// The ripples of the pond go on through the grass, over the whole planet.
 function addGround(scene) {
-  const ground = new THREE.PlaneGeometry(2, 2, 280, 280).rotateX(-Math.PI / 2);
+  const ground = new THREE.PlaneGeometry(2, 2, 220, 220).rotateX(-Math.PI / 2);
   const points = ground.attributes.position;
-  const colors = [];
-  const color = new THREE.Color();
-  const lightGrass = new THREE.Color("#93c95f");
-  const sandColor = new THREE.Color("#d9c58c");
   for (let i = 0; i < points.count; i++) {
     // Squaring packs the points close together near the pond, where you see the detail.
     const x = POND.x + LAND_SIZE * points.getX(i) * Math.abs(points.getX(i));
     const z = POND.z + LAND_SIZE * points.getZ(i) * Math.abs(points.getZ(i));
     points.setXYZ(i, x, heightAt(x, z), z);
-
-    // Sand by the water, grass everywhere else, in slightly different greens.
-    const sand = 1 - smoothstep(Math.hypot(x - POND.x, z - POND.z), POND.radius + 0.1, POND.radius + 0.7);
-    const patch = 0.5 + 0.5 * Math.sin(x * 0.5 + Math.sin(z * 0.4) * 2) * Math.cos(z * 0.6);
-    color.set("#79b84f").lerp(lightGrass, patch).lerp(sandColor, sand);
-    colors.push(color.r, color.g, color.b);
   }
-  ground.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   ground.computeVertexNormals();
-  const mesh = new THREE.Mesh(ground, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const mesh = new THREE.Mesh(ground, colorBySpot(paint({}), `
+    float away = distance(at, pond) + 0.35 * sin(at.x * 0.45 + 1.5 * sin(at.y * 0.35));
+    diffuseColor.rgb = fract((away - time * 0.12) / 2.6) < 0.5 ? grass : stripe;
+    if (distance(at, pond) < radius + 0.5) diffuseColor.rgb = sand;
+  `));
   mesh.receiveShadow = true;
   scene.add(mesh);
 }
@@ -123,15 +145,20 @@ function addGround(scene) {
 function addPond(scene) {
   const water = new THREE.Mesh(
     new THREE.CircleGeometry(POND.radius + 0.05, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: "#3f9fd0", transparent: true, opacity: 0.8, roughness: 0.15 }),
+    colorBySpot(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.88 }), `
+      float fromShore = radius - distance(at, pond);
+      float fromDuck = distance(at, duck);
+      diffuseColor.rgb = mix(water, shine, smoothstep(0.0, -radius, at.y - pond.y) * 0.8); // the sky, on the far side
+      bool ripple = swimming > 0.0 && fromDuck < 2.6 && fract(fromDuck * 1.2 - time * 0.7) < 0.12;
+      if (ripple || abs(fromShore - 0.3 - 0.08 * sin(time + at.x * 3.0)) < 0.04) diffuseColor.rgb = foam;
+    `),
   );
   water.position.set(POND.x, WATER_LEVEL, POND.z);
-  water.receiveShadow = true;
   scene.add(water);
 
   // Lily pads: circles with a slice missing.
   const pad = new THREE.CircleGeometry(0.3, 20, 0.3, Math.PI * 2 - 0.6).rotateX(-Math.PI / 2);
-  const green = new THREE.MeshLambertMaterial({ color: "#4f9a4a" });
+  const green = paint({ color: COLORS.pineTop });
   for (let i = 0; i < 9; i++) {
     const angle = random(0, Math.PI * 2);
     // Near the edge, outside the part where Pip swims to.
@@ -181,25 +208,22 @@ function scatter(scene, count, findSpot, [smallest, largest], parts, castShadow 
 
   const copy = new THREE.Object3D();
   const shade = new THREE.Color();
-  const materials = parts.map(([, color]) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
+  const shape = joinShapes(parts);
+  const material = paint({ vertexColors: true });
   for (const spots of tiles.values()) {
     // An InstancedMesh draws all its copies at once, which is much faster than one by one.
-    const meshes = parts.map(([geometry], i) => new THREE.InstancedMesh(geometry, materials[i], spots.length));
+    const mesh = new THREE.InstancedMesh(shape, material, spots.length);
     spots.forEach(({ x, z }, i) => {
       copy.position.set(x, heightAt(x, z), z);
       copy.rotation.y = random(0, Math.PI * 2);
       copy.scale.setScalar(random(smallest, largest));
       copy.updateMatrix();
       shade.setScalar(random(0.85, 1.1)); // some a bit darker, some a bit lighter
-      for (const mesh of meshes) {
-        mesh.setMatrixAt(i, copy.matrix);
-        mesh.setColorAt(i, shade);
-      }
+      mesh.setMatrixAt(i, copy.matrix);
+      mesh.setColorAt(i, shade);
     });
-    for (const mesh of meshes) {
-      mesh.castShadow = castShadow;
-      mesh.receiveShadow = castShadow;
-      scene.add(mesh);
-    }
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = castShadow;
+    scene.add(mesh);
   }
 }

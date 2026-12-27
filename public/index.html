@@ -4,39 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pond &amp; Beyond</title>
-  <style>
-    body { margin: 0; overflow: hidden; font-family: system-ui, sans-serif; }
-    canvas { display: block; }
-    .corner:not(details) .box:not(details) { width: fit-content; }
-    .corner { position: fixed; left: 1rem; max-width: min(24rem, 100vw - 2rem); box-sizing: border-box; }
-    .top { top: 1rem; }
-    .bottom { bottom: 1rem; }
-    .box { padding: .5rem .8rem; border-radius: 8px; background: #fff; color: #222; }
-    .box p { margin: 0; }
-    #mind, #traits { font-size: .8rem; color: #666; }
-    .right { left: auto; right: 1rem; width: 16rem; }
-    #log { display: grid; gap: .3rem; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
-    #log p { padding: .3rem .6rem; border-radius: 8px; background: #fff3c4; justify-self: start; }
-    #log .you { background: #dcebfa; justify-self: end; }
-    #chat { display: flex; gap: .3rem; margin-top: .5rem; }
-    #chat input { flex: 1; min-width: 0; font: inherit; }
-    @media (max-width: 45rem) { .right.bottom { bottom: 7rem; } #log { max-height: 15vh; } }
-    .box + .box { margin-top: .5rem; }
-    .top details { width: 16rem; max-height: 40vh; overflow-y: auto; box-sizing: border-box; overflow-wrap: anywhere; }
-    #requests { list-style: none; margin: 0; padding: 0; }
-    #requests li { margin-top: .5rem; }
-    #requests button { margin: .3rem .3rem 0 0; }
-    #request-note { font-size: .8rem; }
-    #debug { width: auto; }
-    #debug button { margin-top: .5rem; }
-    #intro { max-width: 22rem; padding: 2rem; border: 0; border-radius: 16px; text-align: center; color: #222; background: #fff; }
-    #intro::backdrop { background: #bfe3f5; }
-    #egg { width: 5rem; height: 6.5rem; margin: 0 auto 1.5rem; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; background: #fff3d6; box-shadow: inset -.7rem -.7rem 1.2rem #e6c98f; animation: wobble 1.2s ease-in-out infinite; transform-origin: bottom; }
-    @keyframes wobble { 25% { rotate: -7deg; } 75% { rotate: 7deg; } }
-    @media (prefers-reduced-motion: reduce) { #egg { animation: none; } }
-    #needs label { display: grid; grid-template-columns: 3.5rem 8rem; align-items: center; text-transform: capitalize; }
-    #needs meter { width: 100%; }
-  </style>
+  <link rel="stylesheet" href="/style.css">
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js" } }
   </script>
@@ -65,11 +33,16 @@
   <details id="debug" class="corner top right box">
     <summary>Debug</summary>
     <p id="ai"></p>
-    <button id="ask-now">Ask for something now</button><br>
+    <button id="ask-now">Ask for something now</button>
     <button id="start-over">Reset everything and start over</button>
   </details>
   <dialog id="intro">
-    <div id="egg"></div>
+    <svg id="egg" viewBox="0 0 14 17" shape-rendering="crispEdges" aria-hidden="true">
+      <path fill="#1b1f3b" d="M5 0h4v1h-4zM4 1h6v1h-6zM3 2h8v1h-8zM2 3h10v1h-10zM2 4h10v1h-10zM1 5h12v1h-12zM1 6h12v1h-12zM1 7h12v1h-12zM0 8h14v1h-14zM0 9h14v1h-14zM0 10h14v1h-14zM0 11h14v1h-14zM0 12h14v1h-14zM1 13h12v1h-12zM1 14h12v1h-12zM2 15h10v1h-10zM4 16h6v1h-6z"/>
+      <path fill="#fffaf0" d="M5 1h4v1h-4zM4 2h6v1h-6zM3 3h8v1h-8zM3 4h8v1h-8zM2 5h10v1h-10zM2 6h10v1h-10zM2 7h10v1h-10zM1 8h12v1h-12zM1 9h12v1h-12zM1 10h12v1h-12zM1 11h12v1h-12zM1 12h12v1h-12zM2 13h10v1h-10zM2 14h10v1h-10zM4 15h6v1h-6z"/>
+      <path fill="#ffe2ab" d="M10 5h2v1h-2zM10 6h2v1h-2zM10 7h2v1h-2zM11 8h2v1h-2zM11 9h2v1h-2zM11 10h2v1h-2zM11 11h2v1h-2zM10 12h3v1h-3zM9 13h3v1h-3zM3 14h9v1h-9zM5 15h5v1h-5z"/>
+      <path fill="#ff8f5e" d="M4 6h2v2h-2zM8 4h1v1h-1zM7 10h2v2h-2zM3 11h1v1h-1z"/>
+    </svg>
     <p id="intro-text" role="status"></p>
     <button id="meet" hidden>Meet the duck</button>
     <button id="retry" hidden>Try again</button>
