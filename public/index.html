@@ -6,7 +6,7 @@
   <title>Pond &amp; Beyond</title>
   <link rel="stylesheet" href="/style.css">
   <script type="importmap">
-    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js" } }
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/" } }
   </script>
 </head>
 <body>
@@ -15,6 +15,9 @@
       <p><strong id="name">Pip</strong></p>
       <p id="gender"></p>
       <p id="traits"></p>
+      <p id="bedtime"></p>
+      <label id="mood"><span>Mood</span><meter min="0" max="100"></meter></label>
+      <p id="why"></p>
       <div id="needs"></div>
     </div>
     <details class="box" open>
@@ -22,6 +25,20 @@
       <p id="request-note" role="status"></p>
       <p id="no-requests">Nothing yet.</p>
       <ul id="requests"></ul>
+      <a href="/workshop.html">Open the workshop</a>
+    </details>
+    <details class="box" id="made-box" hidden open>
+      <summary>Creations</summary>
+      <ul id="made"></ul>
+    </details>
+    <details class="box" id="opinion-box" hidden>
+      <summary>Opinions</summary>
+      <ul id="opinions"></ul>
+    </details>
+    <details class="box">
+      <summary>Memories</summary>
+      <p id="no-memories">Nothing yet.</p>
+      <ul id="memories"></ul>
     </details>
   </div>
   <div class="corner bottom">
@@ -33,6 +50,7 @@
   <details id="debug" class="corner top right box">
     <summary>Debug</summary>
     <p id="ai"></p>
+    <label><input id="sound" type="checkbox"> Sound</label>
     <button id="ask-now">Ask for something now</button>
     <button id="start-over">Reset everything and start over</button>
   </details>

@@ -1,13 +1,14 @@
 // Everything that doesn't move: hills, pond, trees, rocks, grass and flowers.
 import * as THREE from "three";
 import { COLORS, paint } from "./look.js";
+import { daisy, grass, leafyTree, lily, pine, reed, rocks, tulip } from "./plants.js";
 import { joinShapes } from "./shapes.js";
 import { PIP_SIZE, POND, WORLD_RADIUS } from "./pip.js";
 
 const LAND_SIZE = WORLD_RADIUS + 100; // from the middle to the edge. The fog hides the edge.
 const TILE_SIZE = 40;
 
-// Trees, rocks and things Pip has to walk around: { x, z, radius, tall }.
+// Trees, rocks and things Pip has to walk around: { x, z, radius, kind, tall }.
 export const obstacles = [];
 const WATER_LEVEL = 0;
 
@@ -63,35 +64,21 @@ export function addTerrain(scene, things) {
     }
   };
 
-  const trunk = new THREE.CylinderGeometry(0.13, 0.2, 1.6, 6).translate(0, 0.7, 0);
-  scatter(scene, 700, () => spot(18, LAND_SIZE, 0.35, true), [0.8, 1.7], [
-    [trunk, COLORS.trunk],
-    [new THREE.ConeGeometry(1.15, 2.4, 8).translate(0, 2, 0), COLORS.pine],
-    [new THREE.ConeGeometry(0.8, 2, 8).translate(0, 3.4, 0), COLORS.pineTop],
-  ]);
-  scatter(scene, 400, () => spot(18, LAND_SIZE, 0.35, true), [0.8, 1.5], [
-    [trunk, COLORS.trunk],
-    [new THREE.SphereGeometry(1.2, 12, 9).translate(0, 2.4, 0), COLORS.ball],
-    [new THREE.SphereGeometry(0.75, 10, 7).translate(0.35, 3.4, 0.1), COLORS.ballTop],
-  ]);
-  scatter(scene, 250, () => spot(9, LAND_SIZE, 1), [0.2, 0.9], [
-    [new THREE.DodecahedronGeometry(1).scale(1.2, 0.7, 1), COLORS.rock],
-  ]);
-  scatter(scene, 5000, () => awayFromThings(() => spot(0, WORLD_RADIUS + 10)), [0.7, 1.4], [
-    [new THREE.ConeGeometry(0.07, 0.4, 3, 1, true).rotateX(0.2).translate(0, 0.17, 0), COLORS.blade],
-  ], false);
-  for (const petals of [COLORS.foam, COLORS.ballTop, COLORS.sand]) {
-    scatter(scene, 500, () => awayFromThings(() => spot(0, WORLD_RADIUS)), [0.8, 1.3], [
-      [new THREE.CylinderGeometry(0.02, 0.02, 0.35, 3).translate(0, 0.17, 0), COLORS.blade],
-      [new THREE.OctahedronGeometry(0.12).scale(1, 0.7, 1).translate(0, 0.38, 0), petals],
-    ], false);
+  scatter(scene, 700, () => spot(18, LAND_SIZE, 0.35, "pine tree"), [0.8, 1.7], pine());
+  scatter(scene, 400, () => spot(18, LAND_SIZE, 0.35, "leafy tree"), [0.8, 1.5], leafyTree());
+  scatter(scene, 250, () => spot(9, LAND_SIZE, 1, "rock"), [0.2, 0.9], rocks());
+  scatter(scene, 5000, () => awayFromThings(() => spot(0, WORLD_RADIUS + 10)), [0.7, 1.4], grass(), false);
+  for (const flower of [daisy(COLORS.foam, COLORS.heart), tulip(COLORS.ballTop, COLORS.ballShade), daisy(COLORS.blossom, COLORS.foam)]) {
+    scatter(scene, 500, () => awayFromThings(() => spot(0, WORLD_RADIUS)), [0.8, 1.3], flower, false);
   }
-  scatter(scene, 36, () => awayFromThings(reedSpot), [0.7, 1.2], [
-    [new THREE.CylinderGeometry(0.03, 0.04, 1.3, 4).translate(0, 0.6, 0), COLORS.blade],
-    [new THREE.CylinderGeometry(0.06, 0.06, 0.35, 6).translate(0, 1.25, 0), COLORS.trunk],
-  ]);
+  scatter(scene, 36, () => awayFromThings(reedSpot), [0.7, 1.2], reed());
 
   return {
+    // Gives the water the colours of a look from lookAt in look.js. The water isn't lit by the lamps, so it needs this.
+    showTime({ horizon, air }) {
+      clock.shine.value.copy(horizon);
+      clock.daylight.value.copy(air.color).multiplyScalar(Math.min(1, air.strength / 2.1));
+    },
     // Call this every frame.
     move(seconds, duck, swimming) {
       clock.time.value = seconds;
@@ -102,19 +89,20 @@ export function addTerrain(scene, things) {
 }
 
 // What the moving patterns on the ground and the water need to know.
-const clock = { time: { value: 0 }, duck: { value: new THREE.Vector2() }, swimming: { value: 0 } };
+const clock = { time: { value: 0 }, duck: { value: new THREE.Vector2() }, swimming: { value: 0 },
+  shine: { value: new THREE.Color() }, daylight: { value: new THREE.Color() } };
 
 // Lets a material colour each pixel by its spot in the world. "code" changes diffuseColor.
 function colorBySpot(material, code) {
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, clock);
-    for (const name of ["grass", "stripe", "sand", "water", "shine", "foam"]) shader.uniforms[name] = { value: new THREE.Color(COLORS[name]) };
+    for (const name of ["grass", "stripe", "sand", "water", "foam"]) shader.uniforms[name] = { value: new THREE.Color(COLORS[name]) };
     shader.vertexShader = `varying vec2 at;\n${shader.vertexShader}`
       .replace("#include <begin_vertex>", "#include <begin_vertex>\n at = (modelMatrix * vec4(position, 1.0)).xz;");
     shader.fragmentShader = `varying vec2 at;
       uniform vec2 duck;
       uniform float time, swimming;
-      uniform vec3 grass, stripe, sand, water, shine, foam;
+      uniform vec3 grass, stripe, sand, water, foam, shine, daylight;
       const vec2 pond = vec2(${POND.x.toFixed(2)}, ${POND.z.toFixed(2)});
       const float radius = ${POND.radius.toFixed(2)};
       ${shader.fragmentShader}`.replace("#include <color_fragment>", code);
@@ -148,32 +136,31 @@ function addPond(scene) {
     colorBySpot(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.88 }), `
       float fromShore = radius - distance(at, pond);
       float fromDuck = distance(at, duck);
-      diffuseColor.rgb = mix(water, shine, smoothstep(0.0, -radius, at.y - pond.y) * 0.8); // the sky, on the far side
+      diffuseColor.rgb = mix(water * daylight, shine, smoothstep(0.0, -radius, at.y - pond.y) * 0.8); // the sky, on the far side
       bool ripple = swimming > 0.0 && fromDuck < 2.6 && fract(fromDuck * 1.2 - time * 0.7) < 0.12;
-      if (ripple || abs(fromShore - 0.3 - 0.08 * sin(time + at.x * 3.0)) < 0.04) diffuseColor.rgb = foam;
+      if (ripple || abs(fromShore - 0.3 - 0.08 * sin(time + at.x * 3.0)) < 0.04) diffuseColor.rgb = foam * daylight;
     `),
   );
   water.position.set(POND.x, WATER_LEVEL, POND.z);
   scene.add(water);
 
-  // Lily pads: circles with a slice missing.
-  const pad = new THREE.CircleGeometry(0.3, 20, 0.3, Math.PI * 2 - 0.6).rotateX(-Math.PI / 2);
-  const green = paint({ color: COLORS.pineTop });
+  const [plain, flowering] = [false, true].map(withFlower => joinShapes(lily(withFlower)));
+  const material = paint({ vertexColors: true });
   for (let i = 0; i < 9; i++) {
     const angle = random(0, Math.PI * 2);
     // Near the edge, outside the part where Pip swims to.
     const distance = POND.radius * random(0.8, 0.9);
-    const lily = new THREE.Mesh(pad, green);
-    lily.position.set(POND.x + Math.cos(angle) * distance, WATER_LEVEL + 0.015, POND.z + Math.sin(angle) * distance);
-    lily.rotation.y = random(0, Math.PI * 2);
-    lily.scale.setScalar(random(0.6, 1.1));
-    scene.add(lily);
+    const leaf = new THREE.Mesh(i % 3 ? plain : flowering, material);
+    leaf.position.set(POND.x + Math.cos(angle) * distance, WATER_LEVEL + 0.015, POND.z + Math.sin(angle) * distance);
+    leaf.rotation.y = random(0, Math.PI * 2);
+    leaf.scale.setScalar(random(0.6, 1.1));
+    scene.add(leaf);
   }
 }
 
 // A random dry spot between two distances from the middle.
 // Give a radius for things Pip has to walk around. Those also keep a gap between them, so nobody gets stuck.
-function spot(from, to, radius = 0, tall = false) {
+function spot(from, to, radius = 0, kind = "") {
   while (true) {
     const angle = random(0, Math.PI * 2);
     const distance = Math.sqrt(random(from ** 2, to ** 2)); // the root spreads them evenly
@@ -183,7 +170,7 @@ function spot(from, to, radius = 0, tall = false) {
     const crowded = radius > 0 && obstacles.some(other =>
       Math.hypot(x - other.x, z - other.z) < radius + other.radius + PIP_SIZE * 3);
     if (wet || crowded) continue;
-    if (radius > 0) obstacles.push({ x, z, radius, tall });
+    if (radius > 0) obstacles.push({ x, z, radius, kind, tall: kind.endsWith("tree") });
     return { x, z };
   }
 }

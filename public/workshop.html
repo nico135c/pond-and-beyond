@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workshop · Pond &amp; Beyond</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/lib/codemirror.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/workshop.css">
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/" } }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/lib/codemirror.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/mode/javascript/javascript.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.18/addon/edit/closebrackets.js"></script>
+</head>
+<body>
+  <nav>
+    <h1>Workshop</h1>
+    <a href="/">Back to the pond</a>
+    <div id="asked" hidden>
+      <h2>The duck asked for</h2>
+      <ul id="requests"></ul>
+    </div>
+    <h2>Things</h2>
+    <ul id="things"></ul>
+    <details id="new">
+      <summary>New thing</summary>
+      <form id="start">
+        <label>Name <input name="name" required maxlength="40" placeholder="Swing" autocomplete="off"></label>
+        <label>The duck can… <input name="use" required maxlength="60" placeholder="go on the swing" autocomplete="off"></label>
+        <label class="check"><input name="creates" type="checkbox"> The duck creates something of its own with it</label>
+        <button>Make it</button>
+      </form>
+    </details>
+  </nav>
+  <main>
+    <div class="bar">
+      <div id="tabs" role="tablist"></div>
+      <button id="save">Save</button>
+    </div>
+    <div id="editor"></div>
+    <p id="message" role="status">Pick a thing, or make a new one.</p>
+    <div class="bar" id="tools">
+      <button id="copy">Copy a prompt for an AI</button>
+      <button id="paste">Paste the AI's answer</button>
+      <span id="files"></span>
+      <button id="upload">Add files…</button>
+      <button id="delete">Delete this thing</button>
+      <input id="picker" type="file" multiple hidden accept=".js,.json,.glb,.png,.jpg,.jpeg,.webp,.mp3,.ogg,.wav">
+    </div>
+    <p id="warning">Only add code you trust, and read an AI's code before you use it. You can also drop files anywhere on this page: code, 3D models (.glb), pictures and sounds.</p>
+  </main>
+  <section id="preview" aria-label="Preview">
+    <div id="uses"></div>
+    <p id="shown" role="status"></p>
+  </section>
+  <script type="module" src="/workshop.js"></script>
+</body>
+</html>

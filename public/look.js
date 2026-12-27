@@ -3,13 +3,50 @@
 import * as THREE from "three";
 
 export const COLORS = {
-  horizon: "#ffd9a0", sky: "#f08a6c", night: "#8a4a78", sun: "#fff3d0",
   grass: "#2fa58d", stripe: "#269480", blade: "#56c79f", sand: "#ffe2ab",
-  water: "#8fe0d6", shine: "#ffd0a0", foam: "#fffaf0",
-  pine: "#15616d", pineTop: "#1d7a7c", ball: "#f2694b", ballTop: "#ff8f5e", trunk: "#5b3a4e", rock: "#8f86a8",
+  water: "#8fe0d6", foam: "#fffaf0",
+  pine: "#15616d", pineTop: "#1d7a7c", ball: "#f2694b", ballTop: "#ff8f5e", ballShade: "#b8405a",
+  trunk: "#5b3a4e", rock: "#a198b8", rockShade: "#756c94", reed: "#7a3f4a", lily: "#1f8a78", blossom: "#ff9fb0", heart: "#ffc145",
 };
+// The sky and the light at a few hours of the day. In between, the world fades from one to the next.
+//   horizon, sky, top   from low to high. The fog has the colour of the horizon.
+//   disc                the sun, or the moon at night
+//   light, air          what the sun lights up, and what the sky lights up everywhere, with how strong they are
+const HOURS = [
+  { hour: 5, horizon: "#5a5a9e", sky: "#343a78", top: "#1d1f4d", disc: "#f1ecff", light: ["#a9b8ff", 1.1], air: ["#8f9be8", 1.3] },
+  { hour: 7, horizon: "#ffd3bd", sky: "#f2a3b3", top: "#8c86c9", disc: "#fff0d8", light: ["#ffcfb0", 1.7], air: ["#f6dcf0", 1.9] },
+  { hour: 9.5, horizon: "#fff0cd", sky: "#a5e0e6", top: "#5fb0e0", disc: "#fffdf0", light: ["#fff0cc", 2.1], air: ["#f4fbff", 2.3] },
+  { hour: 15, horizon: "#ffeec4", sky: "#a5dce0", top: "#5fa8dc", disc: "#fffbe6", light: ["#ffeabf", 2.1], air: ["#f8f8ff", 2.3] },
+  { hour: 18, horizon: "#ffd9a0", sky: "#f08a6c", top: "#8a4a78", disc: "#fff3d0", light: ["#ffd9a8", 2], air: ["#fff4ea", 2.1] },
+  { hour: 20.5, horizon: "#d98a8f", sky: "#7d4f8f", top: "#33306b", disc: "#ffe0c0", light: ["#e0a8c0", 1.4], air: ["#b9a2dc", 1.6] },
+  { hour: 22, horizon: "#5a5a9e", sky: "#343a78", top: "#1d1f4d", disc: "#f1ecff", light: ["#a9b8ff", 1.1], air: ["#8f9be8", 1.3] },
+];
+const SUNRISE = 6;
+const SUNSET = 21;
+
+// What the world looks like at an hour, such as 13.5 for half past one.
+export function lookAt(hour) {
+  const next = HOURS.findIndex(look => look.hour > hour);
+  const to = HOURS[Math.max(0, next)];
+  const from = HOURS.at(next - 1);
+  const long = (to.hour - from.hour + 24) % 24;
+  const part = ((hour - from.hour + 24) % 24) / long;
+  const mix = (a, b) => new THREE.Color(a).lerp(new THREE.Color(b), part);
+  const lamp = name => ({ color: mix(from[name][0], to[name][0]), strength: THREE.MathUtils.lerp(from[name][1], to[name][1], part) });
+  const day = hour > SUNRISE && hour < SUNSET;
+  const [rise, set] = day ? [SUNRISE, SUNSET] : [SUNSET, SUNRISE + 24];
+  const way = ((hour < rise ? hour + 24 : hour) - rise) / (set - rise); // 0 when it comes up, 1 when it goes down
+  return {
+    horizon: mix(from.horizon, to.horizon), sky: mix(from.sky, to.sky), top: mix(from.top, to.top), disc: mix(from.disc, to.disc),
+    light: lamp("light"), air: lamp("air"),
+    height: -0.36 + 0.4 * Math.sin(way * Math.PI) ** 0.6, // of the sun or moon. The planet hides it below about -0.3.
+    moon: day ? 0 : 1,
+    stars: THREE.MathUtils.smoothstep(Math.abs(hour - 13.25), 7.2, 9),
+  };
+}
+
 const INK = "#1b1f3b"; // outlines and the night side of things
-const PIXELS_HIGH = 270; // about how many pixels the world is high. Fewer is more retro, and faster.
+const PIXELS_HIGH = 380; // about how many pixels the world is high. Fewer is more retro, and faster.
 const SHADES = 20; // steps per colour channel
 const CURVE = 0.0042; // how round the planet is. 0 is flat.
 
@@ -31,12 +68,14 @@ export function paint(options) {
   return new THREE.MeshToonMaterial({ gradientMap: tones, ...options });
 }
 
-// A huge ball around the camera, with the sun low above the horizon.
+// A huge ball around the camera, with the sun or moon low above the horizon. Call show with a look from lookAt.
 export function makeSky(size) {
+  const uniforms = Object.fromEntries(["horizon", "sky", "top", "disc"].map(name => [name, { value: new THREE.Color() }]));
+  for (const name of ["height", "moon", "stars", "time"]) uniforms[name] = { value: 0 };
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: Object.fromEntries(["horizon", "sky", "night", "sun"].map(name => [name, { value: new THREE.Color(COLORS[name]) }])),
+    uniforms,
     vertexShader: `
       varying vec3 toSky;
       void main() {
@@ -45,17 +84,36 @@ export function makeSky(size) {
       }`,
     fragmentShader: `
       varying vec3 toSky;
-      uniform vec3 horizon, sky, night, sun;
+      uniform vec3 horizon, sky, top, disc;
+      uniform float height, moon, stars, time;
+
       void main() {
         vec3 to = normalize(toSky);
         vec3 color = mix(horizon, sky, smoothstep(-0.2, 0.02, to.y));
-        color = mix(color, night, smoothstep(-0.02, 0.3, to.y));
-        float away = distance(to, normalize(vec3(0.17, -0.1, -1.0)));
-        color = mix(color, horizon, 0.45 * smoothstep(0.34, 0.12, away)); // glow
-        gl_FragColor = vec4(mix(color, sun, step(away, 0.125)), 1.0);
+        color = mix(color, top, smoothstep(-0.02, 0.3, to.y));
+
+        // Stars: one in some of the squares of a grid, each blinking in its own rhythm.
+        vec2 grid = vec2(atan(to.x, -to.z), to.y) * 60.0;
+        float chance = fract(sin(dot(floor(grid), vec2(12.99, 78.23))) * 43758.5);
+        float star = step(0.93, chance) * step(length(fract(grid) - 0.5), 0.09 + 0.09 * fract(chance * 91.0));
+        color = mix(color, disc, star * stars * smoothstep(-0.2, -0.05, to.y) * (0.65 + 0.35 * sin(time + chance * 900.0)));
+
+        vec3 middle = normalize(vec3(0.17, height, -1.0));
+        float size = mix(0.125, 0.08, moon);
+        vec2 on = (to.xy - middle.xy) / size;
+        float away = distance(to, middle) / size;
+        color = mix(color, horizon, 0.45 * smoothstep(2.7, 0.96, away)); // glow
+        float crater = min(min(length(on - vec2(-0.35, 0.25)) / 0.28, length(on - vec2(0.3, -0.3)) / 0.36), length(on - vec2(0.38, 0.42)) / 0.17);
+        vec3 face = mix(disc, disc * vec3(0.72, 0.72, 0.85), moon * step(crater, 1.0));
+        gl_FragColor = vec4(mix(color, face, step(away, 1.0)), 1.0);
       }`,
   });
-  return new THREE.Mesh(new THREE.SphereGeometry(size, 32, 32), material);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(size, 32, 32), material);
+  ball.show = (look, seconds) => {
+    for (const name in uniforms) if (name in look) uniforms[name].value = look[name];
+    uniforms.time.value = seconds;
+  };
+  return ball;
 }
 
 // Draws the world small, then enlarges it with outlines and fewer shades.

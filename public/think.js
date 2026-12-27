@@ -1,10 +1,12 @@
 // Talks to the duck's mind on the server. The server answers with the duck as it is now,
 // so the name, colours, gender, traits and chat are always up to date here.
-import { actions, shortlist } from "./pip.js";
+import { actions, isAsleep, shortlist } from "./pip.js";
+import { abilities, placesFor, senses, targets, toPlan } from "./plan.js";
 
 export const mind = {
-  duck: { name: null, colors: null, gender: null, pronouns: null, traits: [], chat: [], requests: [] },
+  duck: { name: null, colors: null, gender: null, pronouns: null, traits: [], memories: [], made: [], chat: [], requests: [] },
   ai: "", // which AI the duck uses
+  budget: "", // how many requests are used today
   status: "", // shown on the page, so you can see who is deciding
 };
 
@@ -16,21 +18,29 @@ const PRONOUNS = {
 };
 export const pronouns = () => PRONOUNS[mind.duck.pronouns] ?? PRONOUNS.they;
 
-async function send(path, data) {
+// "leaving" lets the message arrive even when the page is closing.
+async function send(path, data, leaving = false) {
   const response = await fetch(path, data && {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
+    keepalive: leaving,
   });
   const answer = await response.json();
   if (answer.duck) mind.duck = answer.duck;
   if (answer.ai) mind.ai = answer.ai;
+  mind.budget = answer.budget ?? mind.budget;
   if (!response.ok) throw new Error(answer.error);
   return answer;
 }
 
 export async function wakeUp() {
   await send("/duck");
+}
+
+// Tells the duck that you are here. It may say something if you were away for long.
+export async function hello(since) {
+  await send("/hello", { since });
 }
 
 // A new duck picks a name, colours and a gender.
@@ -43,22 +53,53 @@ export async function startOver() {
   await send("/reset", {});
 }
 
-// The AI picks from a few actions that make sense right now. If it doesn't, instinct takes the first one.
-export async function think(pet) {
-  const options = shortlist(pet);
+// What the AI has to know to make a plan.
+function situation(pet, places) {
+  return { needs: pet.needs, senses: senses(pet, places), abilities: abilities(), targets: targets(places) };
+}
+
+// The AI looks at the duck's senses and makes a plan. Returns an empty one when it isn't time for that yet, or it didn't work.
+export async function think(pet, obstacles) {
+  const places = placesFor(pet, obstacles);
   try {
-    const texts = options.map(name => actions[name].text);
-    const { action, why } = await send("/think", { needs: pet.needs, options: texts });
-    if (!action) {
-      mind.status = `Decided by instinct, ${why}`;
-      return { action: options[0] };
-    }
-    mind.status = `Decided by ${mind.ai}`;
-    return { action: options[texts.indexOf(action)] };
+    const options = shortlist(pet).map(name => actions[name].text);
+    const { plan, thought, why } = await send("/think", { ...situation(pet, places), options });
+    whyNot = why ?? "";
+    if (plan) mind.status = thought ? `“${thought}”` : `Decided by ${mind.ai}`;
+    return toPlan(plan, places);
   } catch (error) {
-    mind.status = `Decided by instinct: ${error.message}`;
-    return { action: options[0] };
+    whyNot = `because ${error.message}`;
+    return [];
   }
+}
+
+// For when there is no plan for a long time: the best thing to do right now.
+let whyNot = "";
+export function instinct(pet) {
+  mind.status = `Decided by instinct${whyNot && `, ${whyNot}`}`;
+  return { action: shortlist(pet)[0] };
+}
+
+// Saves how the duck is doing. "did" is what it just started doing.
+export async function saveLife({ needs, plan }, { x, z }, did) {
+  try {
+    await send("/life", { needs, plan, place: { x, z }, did }, true);
+  } catch (error) {
+    console.error("Could not save the duck:", error);
+  }
+}
+
+// The duck comes up with something to make, or repeats something. "wish" is what you said, if you asked for it.
+export async function create(pet, action, wish) {
+  return (await send("/create", { needs: pet.needs, action, wish })).made;
+}
+
+export async function throwAway({ action, title }) {
+  await send("/throw-away", { action, title });
+}
+
+export async function forget(text) {
+  await send("/forget", { text });
 }
 
 // Makes the duck ask for something right now.
@@ -76,11 +117,11 @@ export async function decline(name) {
   await send("/decline", { name });
 }
 
-// Says something to the duck. Returns the action the duck wants to do because of it, or null.
-export async function say(pet, message) {
-  const names = Object.keys(actions);
-  const options = names.map(name => actions[name].text);
-  const { by, action } = await send("/chat", { needs: pet.needs, message, options });
+// Says something to the duck. Returns the plan the duck makes because of it, if any,
+// and whether it "sulks" because it is out of requests.
+export async function say(pet, message, obstacles) {
+  const places = placesFor(pet, obstacles);
+  const { by, plan, sulks } = await send("/chat", { ...situation(pet, places), message, asleep: isAsleep(pet) });
   mind.status = `Answered by ${by}`;
-  return action && { action: names[options.indexOf(action)] };
+  return { plan: toPlan(plan, places), sulks };
 }

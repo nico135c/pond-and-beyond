@@ -1,21 +1,25 @@
 // Draws the world and walks Pip to wherever pip.js says to go.
 import * as THREE from "three";
-import { pip, act, live, addThing, inPond, onPath } from "./pip.js";
-import { askNow, become, build, decline, mind, pronouns, say, startOver, think, wakeUp } from "./think.js";
+import { pip, act, actions, live, addThing, catchUp, emergency, idle, inPond, onPath, shortlist, stayUp } from "./pip.js";
+import { describe, startStep } from "./plan.js";
+import { isBedtime, nextNight } from "./sleep.js";
+import { askNow, become, build, create, decline, forget, hello, instinct, mind, pronouns, saveLife, say, startOver, think, throwAway, wakeUp } from "./think.js";
 import { addTerrain, heightAt, obstacles, pushOut } from "./terrain.js";
 import { makeDuck, FLOAT_HEIGHT } from "./duck.js";
-import { join } from "./shapes.js";
+import { hasSound, loadThing, setSound, startUse } from "./stage.js";
 import { makeSplash } from "./splash.js";
-import { COLORS, makePicture, makeSky } from "./look.js";
+import { lookAt, makePicture, makeSky } from "./look.js";
 
 const SPEED = 2.5; // units per second
+const RUNNING = 2.2; // how many times faster that is
+const BORED = 3 * 60; // after this many seconds without a plan, instinct finds something to do
 const SWING_SPEED = 1.2; // how fast the camera goes round Pip, in radians per second
 const VIEW = 62; // nothing further away is drawn. The planet curves out of sight before that.
 
 // A Three.js world needs a scene (what exists), a camera (where you look from)
 // and a renderer (what draws it onto the page).
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(COLORS.horizon, 18, VIEW - 4); // the same colour as the sky behind it
+scene.fog = new THREE.Fog("white", 18, VIEW - 4); // showTime gives it the colour of the sky behind it
 const camera = new THREE.PerspectiveCamera(45, 1, 0.5, VIEW + 2);
 const renderer = new THREE.WebGLRenderer();
 renderer.shadowMap.enabled = true;
@@ -23,20 +27,36 @@ renderer.shadowMap.type = THREE.BasicShadowMap; // hard edges
 document.body.append(renderer.domElement);
 const picture = makePicture(renderer);
 
-scene.add(new THREE.HemisphereLight("#fff4ea", "#b9a7d6", 2.1));
-const sun = new THREE.DirectionalLight("#ffd9a8", 2);
+const air = new THREE.HemisphereLight();
+const sun = new THREE.DirectionalLight(); // or the moon
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.normalBias = 0.03;
 // Shadows are only drawn inside this box. The sun moves along with Pip, so the box does too.
 Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, far: 70 });
-scene.add(sun, sun.target);
+scene.add(air, sun, sun.target);
 
 const sky = makeSky(VIEW);
 scene.add(sky);
 const floating = []; // models in the pond, which bob on the water
+const stages = {}; // each thing, ready to use
 const things = await loadThings();
 const terrain = addTerrain(scene, things);
+
+// Gives the sky and the light the real time of day.
+let look;
+function showTime(date) {
+  look = lookAt(date.getHours() + date.getMinutes() / 60);
+  scene.fog.color.copy(look.horizon);
+  sun.color.copy(look.light.color);
+  sun.intensity = look.light.strength;
+  air.color.copy(look.air.color);
+  air.groundColor.set("#b9a7d6").multiply(look.air.color);
+  air.intensity = look.air.strength;
+  terrain.showTime(look);
+}
+showTime(new Date());
+setInterval(() => showTime(new Date()), 30 * 1000);
 
 const { duck, animate, paint } = makeDuck();
 duck.position.set(pip.x, heightAt(pip.x, pip.z), pip.z);
@@ -48,8 +68,8 @@ async function loadThings() {
   try {
     for (const thing of await (await fetch("/things.json")).json()) {
       try {
-        const { makeModel } = await import(`/things/${thing.id}/model.js`);
-        const model = join(makeModel());
+        stages[thing.id] = await loadThing(thing);
+        const { model } = stages[thing.id];
         model.position.set(thing.x, heightAt(thing.x, thing.z), thing.z);
         if (inPond(thing.x, thing.z)) floating.push(model);
         scene.add(model);
@@ -57,6 +77,7 @@ async function loadThings() {
         loaded.push(thing);
       } catch (error) {
         console.error(`Skipped ${thing.id}:`, error); // the other things still work
+        note(`${thing.name} doesn't work: ${error.message}.`);
       }
     }
   } catch (error) {
@@ -80,13 +101,32 @@ for (const need in pip.needs) {
   document.getElementById("needs").append(label);
 }
 function showNeeds() {
-  for (const need in meters) {
-    const value = Math.round(pip.needs[need]);
-    if (meters[need].value === value) continue;
-    meters[need].value = value;
-    meters[need].style.setProperty("--full", `${value}%`);
-    meters[need].style.setProperty("--color", `var(--${value < 25 ? "red" : value < 50 ? "yellow" : "teal"})`);
-  }
+  for (const need in meters) fill(meters[need], Math.round(pip.needs[need]));
+}
+function fill(meter, value) {
+  if (meter.value === value && meter.style.length) return;
+  meter.value = value;
+  meter.style.setProperty("--full", `${value}%`);
+  meter.style.setProperty("--color", `var(--${value < 25 ? "red" : value < 50 ? "yellow" : "teal"})`);
+}
+
+// The mood is the one to keep an eye on. The rest of the page shows what the duck needs right now.
+function showMood({ value, word, going, good, bad, attached, opinions } = {}) {
+  if (value === undefined) return; // an older server
+  fill(document.querySelector("#mood meter"), Math.round(value));
+  document.getElementById("why").textContent = `${word[0].toUpperCase()}${word.slice(1)}, ${going}${[...bad.map(text => `\n− ${text}`), ...good.map(text => `\n+ ${text}`)].join("")}`;
+  document.getElementById("mood").title = attached && `${nameOf()} is ${attached}`;
+  pip.likings = Object.fromEntries(Object.entries(opinions).map(([name, { liking }]) => [name, liking]));
+  pip.gloomy = value < 35;
+  const list = document.getElementById("opinions");
+  list.replaceChildren(...Object.entries(opinions).map(([name, { liking, why }]) => {
+    const item = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = `${name} ${liking}/10`;
+    item.append(title, ` “${why}”`);
+    return item;
+  }));
+  document.getElementById("opinion-box").hidden = !list.children.length;
 }
 
 function resize() {
@@ -101,20 +141,22 @@ resize();
 const watching = duck.position.clone();
 let angle = 0; // which side of Pip the camera is on
 let swing = 0; // how fast it is going round Pip
+let lift = 0; // how much higher it is, to look over the trees while Pip moves through a forest
 let direction = 0; // 1 or -1 while it is avoiding a tree, otherwise 0
 function moveCamera(seconds) {
-  watching.lerp(duck.position, 1 - Math.exp(-1.5 * seconds));
+  watching.lerp(duck.position, 1 - Math.exp((pip.doing?.run ? -3 : -1.5) * seconds));
   const back = 11 * Math.min(Math.max(1, 1.2 / camera.aspect), 1.6); // further away on narrow screens
 
   // Circle around Pip while a tree is in the way, starting on the side with the shorter way round.
   const side = sideOfTreeInView(back);
   if (side === 0) direction = 0;
   else if (direction === 0) direction = -side;
+  lift = THREE.MathUtils.lerp(lift, side === 0 ? 0 : 7, 1 - Math.exp((side === 0 ? -0.4 : -2) * seconds));
   swing = THREE.MathUtils.lerp(swing, direction * SWING_SPEED, 1 - Math.exp(-4 * seconds));
   angle += swing * seconds;
 
   camera.position.set(watching.x + Math.sin(angle) * back, 0, watching.z + Math.cos(angle) * back);
-  camera.position.y = Math.max(watching.y + 4.2, heightAt(camera.position.x, camera.position.z) + 2);
+  camera.position.y = Math.max(watching.y + 4.2, heightAt(camera.position.x, camera.position.z) + 2) + lift;
   camera.lookAt(watching.x, watching.y + 1.3, watching.z);
   sky.position.copy(camera.position);
   sky.rotation.y = angle; // the sun stays behind Pip
@@ -142,6 +184,7 @@ let last = 0;
 let inAir = false; // on a slide, before Pip hits the water
 const splash = makeSplash(scene);
 let thinking = false;
+let steps = 0; // the time for the duck's movements, which goes faster while it runs
 let started = false; // life starts once the duck has a name, see begin
 renderer.setAnimationLoop(now => {
   const seconds = Math.min((now - last) / 1000, 0.1);
@@ -176,16 +219,60 @@ renderer.setAnimationLoop(now => {
   }
   const climbing = ride?.slope > 0.2;
   const pose = ride ? (climbing || swimming ? null : "slide") : moving ? null : pip.doing?.pose;
-  animate(now / 1000, moving || climbing, swimming, pose, ride?.slope);
+  steps += seconds * (moving && pip.doing?.run ? 1.8 : 1);
+  animate(steps, moving || climbing, swimming, pose, ride?.slope);
 
+  use(moving);
   if (started) live(pip, seconds, !moving);
   showNeeds();
-  if (started && !pip.doing && !thinking) decide();
+  if (started && !thinking) decide(seconds);
 
   moveCamera(seconds);
   terrain.move(now / 1000, duck.position, swimming);
+  sky.show(look, now / 1000);
   picture.draw(scene, camera);
 });
+
+// Runs the code of the thing that Pip is using now, and stops it when Pip does something else.
+let show = null;
+function use(moving) {
+  const doing = pip.doing;
+  if (show && show.doing !== doing) {
+    show.stop();
+    show = null;
+  }
+  if (!doing?.thing || (!show && (moving || doing.waiting))) return;
+  if (!show) {
+    const failed = error => {
+      console.error(error);
+      note(`${doing.thing.name} has a mistake: ${error.message}. You can fix it in the workshop.`);
+    };
+    show = { doing, ...startUse(stages[doing.thing.id], doing.made, text => { document.getElementById("mind").textContent = text; }, failed) };
+    if (show.seconds) pip.secondsLeft = doing.seconds = show.seconds;
+  }
+  show.frame(doing.seconds - pip.secondsLeft);
+}
+
+// Some things need an idea first, such as what to draw. The duck thinks of it on the way there.
+async function getIdea() {
+  const doing = pip.doing;
+  if (!doing?.waiting) return;
+  const wish = doing.step?.wish;
+  if (wish) delete doing.step.wish; // only for the first one, because every idea takes a request
+  try {
+    doing.made = await create(pip, doing.name, wish);
+  } catch (error) {
+    console.error(error);
+    doing.made = { title: "", content: doing.create.example };
+  }
+  doing.waiting = false;
+  if (pip.doing !== doing) return;
+  if (doing.made.title) showMaking(doing.made);
+  showDuck();
+}
+function showMaking({ title, again }) {
+  document.getElementById("status").textContent = `${nameOf()} is making “${title}”${again ? " again" : ""}.`;
+}
 
 // Walks Pip a bit towards the goal. Returns false once there.
 function walk(seconds) {
@@ -193,18 +280,37 @@ function walk(seconds) {
   const dx = goal.x - duck.position.x;
   const dz = goal.z - duck.position.z;
   const distance = Math.hypot(dx, dz);
-  if (distance > 0.01) {
-    const step = Math.min(SPEED * seconds, distance);
+  if (pip.route.length && (distance < 0.7 || isStuck(distance, seconds))) { // the next corner
+    Object.assign(pip, pip.route.shift());
+    closest = Infinity;
+    return true;
+  }
+  if (distance > 0.01 && !isStuck(distance, seconds)) {
+    const step = Math.min(SPEED * (pip.doing?.run ? RUNNING : pip.gloomy ? 0.7 : 1) * seconds, distance);
     duck.position.x += (dx / distance) * step;
     duck.position.z += (dz / distance) * step;
     pushOut(duck.position);
     turnTowards(dx, dz, seconds);
     return true;
   }
-  if (pip.doing?.thing && !pip.doing.thing.height) {
-    turnTowards(pip.doing.thing.x - duck.position.x, pip.doing.thing.z - duck.position.z, seconds);
-  }
+  const facing = pip.doing?.facing ?? (pip.doing?.thing?.height ? null : pip.doing?.thing);
+  if (facing) turnTowards(facing.x - duck.position.x, facing.z - duck.position.z, seconds);
   return false;
+}
+
+// Is Pip not getting any closer? Then this spot can't be reached, and Pip has to make do with being near it.
+let closest = Infinity;
+let goingFor = null;
+let without = 0; // seconds without getting closer
+function isStuck(distance, seconds) {
+  if (goingFor !== pip.doing || distance < closest - 0.1) {
+    if (goingFor !== pip.doing) closest = Infinity;
+    goingFor = pip.doing;
+    closest = Math.min(closest, distance);
+    without = 0;
+  }
+  without += seconds;
+  return without > 4;
 }
 
 // Turns Pip a bit, the short way round.
@@ -216,13 +322,18 @@ function turnTowards(dx, dz, seconds) {
 // Shows the name, colours, gender, traits and the chat. Runs whenever any of them may have changed.
 const nameOf = () => mind.duck.name ?? "Pip";
 function showDuck() {
-  const { colors, gender, traits, chat } = mind.duck;
+  const { colors, gender, traits, chat, sleep } = mind.duck;
   if (colors) paint(colors.feathers, colors.bill);
   document.getElementById("name").textContent = nameOf();
   document.getElementById("gender").textContent = gender ? `${gender} (${pronouns().both})` : "";
-  document.getElementById("traits").textContent = traits.join(", ");
+  showMood(mind.duck.mood);
+  document.getElementById("traits").textContent = [mind.duck.mood?.attached, ...traits].filter(Boolean).join(", ");
+  if (sleep) pip.bedtime = sleep.bedtime;
+  const { from, to } = nextNight(pip.bedtime, new Date());
+  const clock = time => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  document.getElementById("bedtime").textContent = from <= Date.now() ? `Sleeps until ${clock(to)}` : `Goes to bed at ${clock(from)}`;
   document.getElementById("mind").textContent = mind.status;
-  document.getElementById("ai").textContent = `AI: ${mind.ai}`;
+  document.getElementById("ai").textContent = `AI: ${[mind.ai, mind.budget].filter(Boolean).join(", ")}`;
   const lines = chat.map(({ from, text }) => {
     const line = document.createElement("p");
     line.className = from;
@@ -233,6 +344,8 @@ function showDuck() {
   log.replaceChildren(...lines);
   log.scrollTop = log.scrollHeight;
   showRequests();
+  showMade();
+  showMemories();
 }
 
 // The list of things the duck asked for.
@@ -245,11 +358,45 @@ function showRequests() {
     const reason = document.createElement("p");
     reason.textContent = `“${why}”`;
     item.append(title, reason,
-      button("Start building", async () => note(`Made public/things/${await build(name)}. Shape it in model.js, then reload the page.`)),
+      button("Start building", async () => { location.href = `/workshop.html#${await build(name)}`; }),
       button("No", () => decline(name)));
     return item;
   }));
   document.getElementById("no-requests").hidden = list.children.length > 0;
+}
+
+// What the duck made with things, newest first.
+function showMade() {
+  const made = (mind.duck.made ?? []).filter(({ action }) => actions[action]?.create).toReversed();
+  document.getElementById("made").replaceChildren(...made.map(one => {
+    const item = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = one.title;
+    const about = document.createElement("small");
+    about.textContent = `${dayOf(one.at)}, ${actions[one.action].thing.name}`;
+    item.append(title, about, button("Again", () => {
+      Object.assign(pip, { x: duck.position.x, z: duck.position.z });
+      act(pip, { action: one.action });
+      Object.assign(pip.doing, { made: one, waiting: false });
+      showMaking({ ...one, again: true });
+    }), button("Throw away", () => throwAway(one)));
+    return item;
+  }));
+  document.getElementById("made-box").hidden = !made.length;
+}
+const dayOf = time => new Date(time).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
+// What the duck remembers, newest first.
+function showMemories() {
+  const list = document.getElementById("memories");
+  list.replaceChildren(...(mind.duck.memories ?? []).toReversed().map(({ text, at }) => {
+    const item = document.createElement("li");
+    const day = document.createElement("small");
+    day.textContent = dayOf(at);
+    item.append(day, ` ${text} `, button("Forget", () => forget(text)));
+    return item;
+  }));
+  document.getElementById("no-memories").hidden = list.children.length > 0;
 }
 
 function button(text, action) {
@@ -263,6 +410,8 @@ function button(text, action) {
       note(`That didn't work: ${error.message}`);
     }
     showRequests();
+    showMade();
+    showMemories();
   };
   return element;
 }
@@ -281,10 +430,16 @@ document.getElementById("chat").onsubmit = async event => {
   send.disabled = true;
   send.textContent = "…";
   try {
-    const decision = await say(pip, text);
+    const { plan, sulks } = await say({ ...pip, x: duck.position.x, z: duck.position.z }, text, obstacles);
     message.value = "";
-    if (decision && act(pip, decision)) { // this replaces what the duck was doing
-      document.getElementById("status").textContent = `You asked ${nameOf()} to ${pip.doing.text}.`;
+    if (plan.length) { // this replaces what the duck was doing
+      const first = plan.find(({ kind }) => kind === "use");
+      if (first) first.wish = text; // what you said, in case the duck creates something with it
+      pip.plan = plan;
+      pip.doing = null;
+    } else if (!sulks && isBedtime(pip.bedtime, new Date())) {
+      stayUp(pip);
+      document.getElementById("status").textContent = `You woke ${nameOf()} up.`;
     }
     showDuck();
   } catch (error) {
@@ -332,12 +487,47 @@ async function open() {
     return;
   }
   showDuck();
-  if (mind.duck.name) return begin();
+  if (mind.duck.name) {
+    const { seenAt } = mind.duck;
+    continueLife();
+    begin();
+    await hello(seenAt).catch(error => console.error("The duck didn't notice you:", error));
+    return showDuck();
+  }
   intro.showModal();
   hatch(false);
 }
+// Picks up where the duck was when you closed the page.
+function continueLife() {
+  const { needs, place, plan, seenAt } = mind.duck;
+  if (needs) Object.assign(pip.needs, needs);
+  if (!place) return;
+  Object.assign(pip, place);
+  catchUp(pip, seenAt, Date.now());
+  // Goes on with the plan if you were only gone for a moment.
+  if (Date.now() - seenAt < 10 * 60 * 1000) pip.plan = (plan ?? []).filter(({ kind, action }) => kind !== "use" || actions[action]);
+  if (isBedtime(pip.bedtime, new Date()) && !pip.plan.length) { // in bed already
+    act(pip, { action: shortlist(pip)[0] });
+    document.getElementById("status").textContent = `${nameOf()} is asleep.`;
+  }
+  duck.position.set(pip.x, heightAt(pip.x, pip.z), pip.z);
+  watching.copy(duck.position);
+}
+addEventListener("pagehide", () => started && saveLife(pip, duck.position));
+
+// The mood also changes when nothing happens.
+setInterval(async () => {
+  if (!started) return;
+  await saveLife(pip, duck.position);
+  showMood(mind.duck.mood);
+}, 60 * 1000);
+
 intro.oncancel = event => event.preventDefault(); // Escape doesn't skip it
 open();
+
+const soundBox = document.getElementById("sound");
+soundBox.checked = hasSound();
+soundBox.onchange = () => setSound(soundBox.checked);
 
 const askButton = document.getElementById("ask-now");
 askButton.onclick = async () => {
@@ -354,7 +544,7 @@ askButton.onclick = async () => {
 };
 
 document.getElementById("start-over").onclick = async () => {
-  const warning = `Delete ${nameOf()} for good? ${pronouns().their} name, colours, gender, traits, chat and requests can't be brought back.\n\n`
+  const warning = `Delete ${nameOf()} for good? ${pronouns().their} name, colours, gender, traits, memories, chat and requests can't be brought back.\n\n`
     + `Everything you added to the world is permanently deleted too, including your code for it in public/things. Only the bed and food stay.`;
   if (!confirm(warning)) return;
   try {
@@ -365,24 +555,40 @@ document.getElementById("start-over").onclick = async () => {
   }
 };
 
-// Asks Pip's mind what to do next.
-async function decide() {
-  thinking = true;
-  document.getElementById("status").textContent = `${nameOf()} is thinking.`;
-  let text;
-  try {
-    const decision = await think(pip);
-    if (pip.doing) { // you asked for something in the meantime
-      thinking = false;
-      return;
-    }
-    text = act(pip, decision) ? `${nameOf()} decided to ${pip.doing.text}.` : `${nameOf()} looks confused.`;
-  } catch (error) {
-    console.error(error);
-    text = `${nameOf()} spaced out.`;
+// Runs before every frame, and finds something to do when Pip has nothing to do.
+let unplanned = 0; // seconds since Pip last did something
+async function decide(seconds) {
+  const tell = text => { document.getElementById("status").textContent = `${nameOf()} ${text}.`; };
+  const begin = (start, text) => {
+    Object.assign(pip, { x: duck.position.x, z: duck.position.z }); // from where Pip really is
+    start();
+    unplanned = 0;
+    if (!pip.doing) return;
+    tell(text ?? `decided to ${pip.doing.text}`);
+    getIdea();
+    saveLife(pip, duck.position, pip.doing.text);
+    showDuck();
+  };
+  unplanned += seconds;
+
+  // Being very hungry or tired goes first, also in the middle of a plan. The plan goes on after that.
+  const urgent = emergency(pip);
+  if (urgent) {
+    return begin(() => act(pip, { action: urgent }), `really has to ${actions[urgent].text}${pip.plan.length ? " first" : ""}`);
   }
-  if (!pip.doing) act(pip, { action: "rest" }); // no good answer, so wait a bit before asking again
-  document.getElementById("status").textContent = text;
-  showDuck();
+  if (pip.doing && !(pip.doing.idle && pip.plan.length)) return;
+  if (pip.plan.length) return begin(() => startStep(pip), `decided to ${describe(pip.plan[0])}`);
+  if (isBedtime(pip.bedtime, new Date())) return begin(() => act(pip, { action: shortlist(pip)[0] }));
+
+  thinking = true;
+  const plan = await think({ ...pip, x: duck.position.x, z: duck.position.z }, obstacles);
   thinking = false;
+  showDuck();
+  if (pip.doing || pip.plan.length) return; // you asked for something in the meantime
+  if (plan.length) pip.plan = plan;
+  else if (unplanned > BORED) begin(() => act(pip, instinct(pip)));
+  else {
+    idle(pip);
+    tell("is looking around");
+  }
 }

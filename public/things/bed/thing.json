@@ -8,8 +8,8 @@
     "sleep": {
       "text": "go to bed",
       "pose": "sleep",
-      "seconds": 15,
-      "effects": { "sleep": 70, "food": -10 }
+      "seconds": 40,
+      "effects": { "sleep": 8, "food": -2 }
     }
   }
 }

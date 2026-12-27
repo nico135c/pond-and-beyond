@@ -22,7 +22,8 @@ p { margin: 0; }
 .right { left: auto; right: 1.2rem; width: 18rem; }
 .box { padding: .8rem 1rem; background: var(--paper); box-shadow: var(--outline); }
 .box + .box { margin-top: 1rem; }
-.top:not(.right) { width: 16rem; }
+/* Scrolls when it would cover the panel below it. The padding leaves room for the outlines. */
+.top:not(.right) { width: calc(16rem + 6px); max-height: calc(100vh - 9rem); margin: -3px; padding: 3px; overflow-y: auto; scrollbar-width: none; }
 #debug { width: auto; }
 
 summary { display: flex; justify-content: space-between; gap: 1rem; cursor: pointer; list-style: none; font: 600 1.15rem/1.2 var(--title); }
@@ -34,9 +35,13 @@ summary::after { content: "+"; }
 
 /* The duck */
 #name { font: 700 1.9rem/1 var(--title); }
-#gender, #traits, #mind, #ai, #request-note, #no-requests { font-size: .85rem; color: var(--soft); }
-#needs { display: grid; gap: .45rem; margin-top: .8rem; }
-#needs label { display: grid; grid-template-columns: 3.2rem 1fr; align-items: center; text-transform: capitalize; font-weight: 600; }
+#gender, #traits, #bedtime, #mind, #ai, #request-note, #no-requests, #no-memories { font-size: .85rem; color: var(--soft); }
+#why { white-space: pre-line; font-size: .85rem; color: var(--soft); }
+#needs { display: grid; gap: .45rem; margin-top: .8rem; font-size: .85rem; }
+#needs meter { height: .55rem; }
+#mood { margin: .8rem 0 .3rem; }
+#mood meter { height: 1.2rem; }
+#needs label, #mood { display: grid; grid-template-columns: 3.2rem 1fr; align-items: center; text-transform: capitalize; font-weight: 600; }
 /* Ten blocks. The mask cuts the gaps between them, and main.js sets --full and --color. */
 meter {
   appearance: none; width: 100%; height: .8rem; border: 0;
@@ -52,8 +57,8 @@ button { padding: .45rem .8rem; border: 0; background: var(--coral); color: var(
 button:hover { background: #ffa67d; }
 button:active { box-shadow: inset 0 3px #0002; }
 button:disabled { opacity: .55; cursor: default; }
-#requests button + button, #start-over, #skip { background: var(--sand); }
-#requests button + button:hover, #start-over:hover, #skip:hover { background: #ffd78c; }
+#requests button + button, #made button, #start-over, #skip { background: var(--sand); }
+#requests button + button:hover, #made button:hover, #start-over:hover, #skip:hover { background: #ffd78c; }
 #chat { display: flex; gap: .5rem; margin-top: .8rem; }
 #chat input { flex: 1; min-width: 0; padding: .45rem .7rem; border: 0; background: #fff; color: inherit; font: inherit; box-shadow: inset 0 0 0 2px var(--ink); }
 
@@ -61,11 +66,18 @@ button:disabled { opacity: .55; cursor: default; }
 #log { display: grid; gap: .5rem; max-height: 32vh; overflow-y: auto; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--ink) transparent; }
 #log p { max-width: 88%; padding: .4rem .7rem; background: var(--sand); justify-self: start; }
 #log .you { background: var(--mint); justify-self: end; }
-.top details.box { max-height: 42vh; overflow-y: auto; overflow-wrap: anywhere; scrollbar-width: thin; }
-#requests { list-style: none; margin: 0; padding: 0; }
-#requests li + li { margin-top: .8rem; padding-top: .8rem; border-top: 2px dashed #e0cba3; }
-#requests strong { display: block; font: 600 1.05rem/1.2 var(--title); }
-#requests button { margin: .5rem .4rem 0 0; }
+.top details.box { max-height: 26vh; overflow-y: auto; overflow-wrap: anywhere; scrollbar-width: thin; }
+#requests, #memories, #opinions, #made { list-style: none; margin: 0; padding: 0; }
+#requests li + li, #made li + li { margin-top: .8rem; padding-top: .8rem; border-top: 2px dashed #e0cba3; }
+#requests strong, #made strong { display: block; font: 600 1.05rem/1.2 var(--title); }
+#requests button, #made button { margin: .5rem .4rem 0 0; }
+#memories, #opinions { display: grid; gap: .6rem; font-size: .85rem; }
+#memories small { color: var(--soft); }
+#memories button { padding: 0; background: none; box-shadow: none; color: var(--soft); font-size: .8rem; text-decoration: underline; }
+a { color: inherit; font-size: .85rem; }
+#requests:not(:empty) + a { display: block; margin-top: .8rem; }
+#made small { display: block; color: var(--soft); }
+#debug label { display: block; margin-top: .5rem; }
 #debug button { display: block; width: 100%; margin-top: .6rem; }
 
 /* The intro */

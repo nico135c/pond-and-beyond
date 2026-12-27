@@ -1,18 +1,28 @@
 // Pip's body and brain. Only data here, no drawing, so this can move to the server later.
+import { helps } from "./mood.js";
+import { BEDTIME, SLEEP_HOURS, isBedtime, secondsUntilMorning } from "./sleep.js";
 
 export const WORLD_RADIUS = 100; // how far from the middle Pip can go
 const WANDER_DISTANCE = 25; // how far one walk goes
 export const PIP_SIZE = 0.5;
 export const POND = { x: 3, z: -1, radius: 3 };
 
-// How much of each need Pip loses per second.
-const NEEDS_FALL = { sleep: 0.15, food: 0.2, fun: 0.25 };
+// How much of each need Pip loses per second while awake. Food and fun last about an hour, but sleep lasts a day.
+const HOUR = 60 * 60;
+const NEEDS_FALL = { sleep: 75 / ((24 - SLEEP_HOURS) * HOUR), food: 80 / HOUR, fun: 100 / HOUR };
+const CRITICAL = 15; // below this Pip really needs food or sleep, and does something about it without asking the AI
+const SUPPER = 40; // Pip doesn't go to bed with less food than this
+const NIGHT = { sleep: 100, food: -30 }; // what a whole night of sleep does
 
 export const pip = {
   x: -3, z: 2, // where to go. main.js does the walking.
   needs: { sleep: 70, food: 70, fun: 70 }, // 100 is great, 0 is terrible
   doing: null, // the action that is going on
+  bedtime: BEDTIME, // the hour when the night starts for Pip, see sleep.js
   secondsLeft: 0, // how long it still takes once Pip is there
+  route: [], // where to go after x and z, for walks with corners such as a lap
+  plan: [], // the steps the AI came up with, see plan.js
+  likings: {}, // how much Pip likes each thing, by its name, from 0 to 10
 };
 
 // THE BODY: everything Pip can do. Things add their own actions, see addThing.
@@ -35,9 +45,9 @@ export const actions = {
     text: "swim in the pond",
     go(pet) { goSomewhereIn(pet, { ...POND, radius: POND.radius * 0.7 }); },
     seconds: 8,
-    effects: { fun: 30, sleep: -5 },
+    effects: { fun: 30, food: -5 },
   },
-  rest: { text: "take a break", seconds: 5, effects: { sleep: 3 } },
+  rest: { text: "take a break", seconds: 5, effects: { sleep: 0.2 } },
 };
 
 function goSomewhereIn(pet, circle) {
@@ -61,9 +71,9 @@ export function addThing(thing) {
           pet.z = thing.z + use.path[0].z;
           return;
         }
-        // Pip gets on things that have a height, and stands beside the others, on the nearest side.
+        // Pip gets on things that have a height, and stands beside the others: in front to create something, or else on the nearest side.
         const away = thing.height ? 0 : thing.radius + PIP_SIZE;
-        const angle = Math.atan2(pet.z - thing.z, pet.x - thing.x);
+        const angle = use.create ? Math.PI / 2 : Math.atan2(pet.z - thing.z, pet.x - thing.x);
         pet.x = thing.x + Math.cos(angle) * away;
         pet.z = thing.z + Math.sin(angle) * away;
       },
@@ -71,9 +81,24 @@ export function addThing(thing) {
   }
 }
 
-// INSTINCT: up to three actions that make the most sense right now, best first.
-// The AI picks one of them, see think.js. A tiny AI choosing from everything would forget to eat.
-export function shortlist(pet) {
+// INSTINCT: what Pip does without an AI.
+// The action that Pip can't do without any longer, if there is one. It goes before everything else, also before a plan.
+export function emergency(pet, date = new Date()) {
+  if (isAsleep(pet)) return null;
+  for (const need of ["food", "sleep"]) {
+    const least = need === "food" && isBedtime(pet.bedtime, date) ? SUPPER : CRITICAL;
+    if (pet.needs[need] >= least || pet.doing?.effects?.[need] > 1) continue; // fine, or working on it
+    if (need === "sleep") return sleepAction();
+    const best = Object.keys(actions).sort((a, b) => (actions[b].effects.food ?? 0) - (actions[a].effects.food ?? 0))[0];
+    if (actions[best].effects.food > 0) return best;
+  }
+  return null;
+}
+
+// Up to three actions that make the most sense right now, best first. The local AI is too small to make plans, so it picks
+// one of these. Eating and sleeping are only in it when Pip needs them.
+export function shortlist(pet, date = new Date()) {
+  if (isBedtime(pet.bedtime, date)) return [sleepAction()];
   const score = ({ effects }) => {
     let total = Math.random() * 500; // so Pip isn't too predictable
     for (const [need, value] of Object.entries(pet.needs)) {
@@ -83,6 +108,7 @@ export function shortlist(pet) {
     return total;
   };
   const scored = Object.entries(actions)
+    .filter(([, { pose, effects }]) => (pose !== "sleep" || pet.needs.sleep < 25) && (!(effects.food > 0) || pet.needs.food < 25))
     .map(([name, action]) => ({ name, score: score(action) }))
     .sort((a, b) => b.score - a.score);
   return scored
@@ -91,19 +117,65 @@ export function shortlist(pet) {
     .map(({ name }) => name);
 }
 
+// Where to sleep: in the first thing made for that, or else on the spot.
+const sleepAction = () => Object.keys(actions).find(name => actions[name].pose === "sleep") ?? "rest";
+
 // Returns false for unknown actions, because an AI can answer with anything.
-export function act(pet, decision) {
+export function act(pet, decision, date = new Date()) {
   if (!Object.hasOwn(actions, decision?.action)) return false;
-  pet.doing = actions[decision.action];
+  // Pip waits with a thing that needs an idea first, see main.js.
+  pet.doing = { ...actions[decision.action], name: decision.action, waiting: Boolean(actions[decision.action].create) };
+  const help = helps(pet.likings?.[pet.doing.thing?.name]);
+  const liked = (effects, least = 0) => Object.fromEntries(Object.entries(effects).map(([need, amount]) => [need, amount > 0 ? amount * Math.max(least, help) : amount]));
+  pet.doing.effects = liked(pet.doing.effects);
+  if (isBedtime(pet.bedtime, date) && decision.action === sleepAction()) {
+    const seconds = secondsUntilMorning(pet.bedtime, date);
+    const part = seconds / (SLEEP_HOURS * HOUR);
+    const effects = liked(Object.fromEntries(Object.entries(NIGHT).map(([need, amount]) => [need, amount * part])), 0.7);
+    pet.doing = { ...pet.doing, text: "sleep until the morning", pose: "sleep", seconds, effects, allNight: true };
+  }
   pet.secondsLeft = pet.doing.seconds;
+  pet.route = [];
   pet.doing.go?.(pet);
   return true;
 }
 
+export const isAsleep = pet => Boolean(pet.doing?.allNight);
+
+// Pip stands around and looks at the world, until it is time for another plan.
+export function idle(pet) {
+  pet.doing = { text: "look around", seconds: 15, effects: {}, idle: true };
+  pet.secondsLeft = pet.doing.seconds;
+}
+
+// Keeps Pip up for a while at night, because you are talking.
+export function stayUp(pet) {
+  pet.doing = { text: "stay up for a bit", seconds: 45, effects: {} };
+  pet.secondsLeft = pet.doing.seconds;
+}
+
+// What happened to Pip's needs while nobody was looking: sleeping at night, and eating and playing when needed.
+export function catchUp(pet, from, to) {
+  const step = 10 * 60;
+  if (to - from < step * 1000) return;
+  for (let time = from; time < to; time += step * 1000) {
+    const asleep = isBedtime(pet.bedtime, new Date(time));
+    pet.needs.sleep = limit(pet.needs.sleep + (asleep ? NIGHT.sleep / (SLEEP_HOURS * HOUR) : -NEEDS_FALL.sleep) * step);
+  }
+  for (const need of ["food", "fun"]) pet.needs[need] = Math.max(60, pet.needs[need]);
+}
+
 // Lets time pass. "arrived" says whether Pip has reached the goal, because actions only work there.
 export function live(pet, seconds, arrived) {
-  for (const need in pet.needs) pet.needs[need] = limit(pet.needs[need] - NEEDS_FALL[need] * seconds);
-  if (!pet.doing || !arrived) return;
+  if (pet.doing?.waiting) arrived = false;
+  if (!isAsleep(pet) || !arrived) {
+    for (const need in pet.needs) pet.needs[need] = limit(pet.needs[need] - NEEDS_FALL[need] * seconds);
+  }
+  if (!pet.doing) return;
+  if (!arrived) {
+    for (const need in pet.doing.moving) pet.needs[need] = limit(pet.needs[need] + pet.doing.moving[need] * seconds);
+    return;
+  }
 
   // The effects come in bit by bit, so the meters move smoothly.
   const time = Math.min(seconds, pet.secondsLeft);
@@ -112,7 +184,10 @@ export function live(pet, seconds, arrived) {
     pet.needs[need] = limit(pet.needs[need] + effect * (time / pet.doing.seconds));
   }
   pet.secondsLeft -= time;
-  if (pet.secondsLeft <= 0) pet.doing = null; // done, time for a new decision
+  if (pet.secondsLeft > 0) return;
+  const { step } = pet.doing;
+  if (step && --step.left <= 0) pet.plan = pet.plan.filter(other => other !== step);
+  pet.doing = null; // done, time for the next step or a new decision
 }
 
 // Where Pip is on the path of the thing in use, such as a slide. Null when not on one.
