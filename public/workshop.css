@@ -42,6 +42,7 @@ nav a { display: inline-block; margin-top: .4rem; }
 #uses { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; flex-wrap: wrap; gap: .5rem; }
 #shown { position: absolute; left: 1rem; top: 1rem; max-width: calc(100% - 2rem); padding: .5rem .8rem; background: var(--paper); box-shadow: var(--outline); }
 #shown:empty { display: none; }
+#sound-note { position: absolute; left: 1rem; bottom: 4.5rem; padding: .3rem .6rem; background: var(--paper); }
 body.dropping { outline: 6px dashed var(--coral); outline-offset: -12px; }
 
 @media (max-width: 65rem) {

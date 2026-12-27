@@ -1,11 +1,14 @@
 // The text that the workshop copies for any AI chat, so it knows how to write a thing for this world.
+import { POND } from "./pip.js";
+
 export function promptFor({ files, others, request }) {
   return `Write a thing for my small 3D world, where an AI duck lives by a pond. The duck walks to things and uses them.
 ${request ? `The duck asked for this: ${request.name}. What the duck wants to do with it: ${request.use}. Why: "${request.why}"\n` : ""}
 Answer with two complete code blocks and nothing to fill in: first \`\`\`json for thing.json, then \`\`\`js for model.js. Keep the code short and easy to read, with a few comments.
 
 THING.JSON
-- "name", "x" and "z" (its place, keep mine), and "radius": how much room it takes up. The duck walks around it.
+- "name", "x" and "z" (its place), and "radius": how much room it takes up. The duck walks around it.
+- Keep my "x" and "z", unless it belongs in the water. The pond is round, with its middle at x ${POND.x}, z ${POND.z} and a radius of ${POND.radius}. Things placed in it float and bob by themselves, and y = 0 in model.js is then the water surface. Stay within ${POND.radius - 1} of the middle, such as x ${POND.x + 0.8}, z ${POND.z + 0.6}.
 - "height": only if the duck should get on top of it.
 - "uses": what the duck can do with it. Each has "text" (finishes "The duck decided to ..."), "seconds" (how long it takes), and if needed "pose": "sleep" or "eat". Leave out "effects", the game fills those in.
 - "path" in a use: only if the duck moves along it, like on a slide: [{ "at": 0, "x": 0, "y": 1, "z": 0 }, { "at": 2, "x": 2, "y": 0, "z": 0 }]. "at" is in seconds, x and z are from the middle of the thing.

@@ -4,7 +4,8 @@ import { pip, actions, act, addThing, catchUp, emergency, inPond, isAsleep, live
 import { goal, moveMood, noticeTalk, reasons } from "./public/mood.js";
 import { placesFor, senses, startStep, toPlan } from "./public/plan.js";
 import { fits, readThing, shapeOf } from "./public/check.js";
-import { filesFrom } from "./public/prompt.js";
+import { filesFrom, promptFor } from "./public/prompt.js";
+import { pitch } from "./public/notes.js";
 import { countDeed, newDuck, noticeThings, remember } from "./memory.js";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -548,4 +549,17 @@ test("an answer in the wrong form goes to the next service, and the duck only su
   assert.equal((await askWithBackup([], form)).by, "OpenRouter");
   assert.equal((await reply(newDuck(), pip.needs, "Hi", AROUND)).sulks, true);
   assert.equal(mayChoose(22), false);
+});
+
+test("the prompt for an AI tells where the pond is", () => {
+  const prompt = promptFor({ files: { "thing.json": "{}", "model.js": "" }, others: [] });
+  const [, x, z] = prompt.match(/such as x (\S+), z (\S+)\./);
+  assert.ok(inPond(Number(x), Number(z)));
+});
+
+test("notes have the right pitch", () => {
+  const right = { A4: 440, C4: 261.63, C5: 523.25, E5: 659.26, G5: 783.99, C6: 1046.5, "F#4": 369.99, Bb3: 233.08, "C#5": 554.37, Db5: 554.37, a2: 110 };
+  for (const [note, hertz] of Object.entries(right)) assert.ok(Math.abs(pitch(note) - hertz) < 0.01, `${note} is ${pitch(note)}`);
+  assert.equal(pitch(440), 440);
+  assert.ok(Number.isNaN(pitch("H4")));
 });

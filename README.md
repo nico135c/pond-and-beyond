@@ -138,7 +138,7 @@ The answer has the same form as the example, and `onUse` in `model.js` gets it a
 - `onUse({ model, made, title, tone, sound, show })` is optional and runs once when the duck starts. `tone("C4", 0, 0.5)` plays a note right away for half a second, `sound("boing.mp3")` plays an uploaded sound, and `show("Hi")` shows a text. It can return how many seconds it takes.
 - `onFrame({ model, made, time })` is optional and runs for every frame while the duck uses it, so things can move.
 
-A browser only plays sound after you click somewhere on the page. You can turn it off in the Debug menu.
+A browser only plays sound after you click somewhere on the page, and the page says so when there is something to hear. You can turn it off in the Debug menu.
 
 ## Start over
 
@@ -158,6 +158,7 @@ Everything about the duck is saved in `save.json`, which git ignores: who it is,
 | `public/pip.js` | The duck's needs, actions and instinct |
 | `public/workshop.html`, `workshop.js`, `workshop.css`, `prompt.js` | The workshop, and the text it copies for an AI |
 | `public/stage.js` | Loads your things, and runs their code, sounds and movements |
+| `public/notes.js` | Turns notes such as C5 into the right pitch |
 | `public/check.js` | Finds mistakes in a `thing.json` |
 | `public/plan.js` | The duck's senses, and the steps of its plans |
 | `public/mood.js` | What makes the duck happy or sad, and how much it needs you |

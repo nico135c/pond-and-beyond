@@ -1,5 +1,6 @@
 // Loads what you put in a folder of public/things, and runs it while the duck uses it. The world and the workshop
 // both use this. A mistake in a thing only stops that thing.
+import { pitch } from "./notes.js";
 import * as THREE from "three";
 import { paint } from "./look.js";
 import { join } from "./shapes.js";
@@ -106,56 +107,80 @@ function picture(thing, file, width = 1, height = 1) {
   return new THREE.Mesh(new THREE.PlaneGeometry(width, height), paint({ map, side: THREE.DoubleSide, alphaTest: 0.5 }));
 }
 
-// SOUND. Browsers only allow it after you click or type something on the page.
+// SOUND. Browsers only allow it after you click or type something on the page. A tone or sound that comes before that waits.
 const audio = new AudioContext();
-for (const event of ["pointerdown", "keydown"]) addEventListener(event, () => audio.resume());
+const volume = audio.createGain();
+const limiter = audio.createDynamicsCompressor(); // so many tones together don't get too loud
+volume.connect(limiter).connect(audio.destination);
+for (const event of ["pointerdown", "pointerup", "keydown"]) addEventListener(event, () => audio.state === "suspended" && audio.resume());
 export const hasSound = () => localStorage.silent !== "yes";
-export const setSound = on => { localStorage.silent = on ? "no" : "yes"; };
-const LONGEST = 180; // seconds that one use can take
-const NOTES = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
-
-// "A4" or a number of vibrations per second, such as 440.
-export function pitch(note) {
-  if (typeof note === "number") return note;
-  const [, letter, sharp, octave] = String(note).trim().match(/^([A-Ga-g])([#b]?)(\d)$/) ?? [];
-  if (!letter) return NaN;
-  return 440 * 2 ** ((NOTES[letter.toUpperCase()] + (sharp === "#" ? 1 : sharp === "b" ? -1 : 0)) / 12 + octave - 4);
+export function setSound(on) {
+  localStorage.silent = on ? "no" : "yes";
+  volume.gain.value = on ? 0.6 : 0;
 }
+setSound(hasSound());
+
+// Says on the page that a click is needed, while there is something to hear.
+let quiet = null; // the use that can't be heard yet
+function tellQuiet(use) {
+  quiet = use;
+  document.getElementById("sound-note").hidden = !use || !hasSound();
+}
+
+const LONGEST = 180; // seconds that one use can take
 
 // Starts using a thing. "made" is { title, content } for something the duck created. "show" gets texts for on the page.
 // Returns how many seconds it takes (if model.js decides that), frame(time) for every frame, and stop().
 export function startUse({ thing, inside: model, onUse, onFrame }, made, show, failed = console.error) {
   const speaker = audio.createGain();
-  speaker.gain.value = hasSound() && audio.state === "running" ? 0.25 : 0;
-  speaker.connect(audio.destination);
-  const start = audio.currentTime + 0.05;
+  speaker.connect(volume);
+  const began = performance.now();
   const playing = [];
-  const possible = at => Number.isFinite(at) && at >= 0 && at < LONGEST && playing.length < 2000;
+  const waiting = []; // what to play once the browser allows it
+  const possible = at => Number.isFinite(at) && at >= 0 && at < LONGEST && playing.length + waiting.length < 2000;
   let stopped = false;
 
-  const tone = (note, at = 0, length = 0.4, { volume = 1, wave = "triangle" } = {}) => {
+  // Calls play with the time on the clock of the sound. What is over by the time you click, isn't played anymore.
+  const plan = (at, play) => {
+    const now = (performance.now() - began) / 1000;
+    if (audio.state === "running") return at > now - 0.3 && play(audio.currentTime + 0.05 + Math.max(0, at - now));
+    waiting.push([at, play]);
+    tellQuiet(speaker);
+  };
+  const allowed = () => {
+    if (audio.state !== "running") return;
+    if (quiet === speaker) tellQuiet(null);
+    for (const [at, play] of waiting.splice(0)) plan(at, play);
+  };
+  audio.addEventListener("statechange", allowed);
+
+  const tone = (note, at = 0, length = 0.4, { volume: loud = 1, wave = "triangle" } = {}) => {
     const frequency = pitch(note);
     if (!(frequency > 20 && frequency < 15000 && length > 0) || !possible(at)) return; // an AI can answer with anything
-    const from = start + at;
-    const to = from + Math.min(length, 20);
-    const loudness = audio.createGain();
-    loudness.gain.setValueAtTime(0, from);
-    loudness.gain.linearRampToValueAtTime(Math.min(1, Math.max(0, volume)), from + 0.01);
-    loudness.gain.setTargetAtTime(0, Math.max(from + 0.01, to - 0.05), 0.04); // no click at the end
-    const tone = new OscillatorNode(audio, { frequency, type: wave });
-    tone.connect(loudness).connect(speaker);
-    tone.start(from);
-    tone.stop(to + 0.2);
-    playing.push(tone);
+    plan(at, from => {
+      const to = from + Math.min(length, 20);
+      const loudness = audio.createGain();
+      loudness.gain.setValueAtTime(0, from);
+      loudness.gain.linearRampToValueAtTime(Math.min(1, Math.max(0, loud)), from + 0.01);
+      loudness.gain.setTargetAtTime(0, Math.max(from + 0.01, to - 0.05), 0.04); // no click at the end
+      const tone = new OscillatorNode(audio, { frequency, type: wave });
+      tone.connect(loudness).connect(speaker);
+      tone.start(from);
+      tone.stop(to + 0.2);
+      playing.push(tone);
+    });
   };
-  const sound = async (file, at = 0, { volume = 1, speed = 1 } = {}) => {
+  const sound = async (file, at = 0, { volume: loud = 1, speed = 1 } = {}) => {
     try {
       const bytes = await (await fetch(`/things/${thing.id}/${file}`)).arrayBuffer();
       const source = new AudioBufferSourceNode(audio, { buffer: await audio.decodeAudioData(bytes), playbackRate: speed });
       if (stopped || !possible(at)) return;
-      source.connect(new GainNode(audio, { gain: volume })).connect(speaker);
-      source.start(Math.max(audio.currentTime, start + at));
-      playing.push(source);
+      source.connect(new GainNode(audio, { gain: loud })).connect(speaker);
+      const late = Math.max(at, (performance.now() - began) / 1000); // loading the file takes a moment
+      plan(late, from => {
+        source.start(from);
+        playing.push(source);
+      });
     } catch (error) {
       failed(new Error(`Can't play ${file}: ${error.message}`));
     }
@@ -176,6 +201,8 @@ export function startUse({ thing, inside: model, onUse, onFrame }, made, show, f
     frame: time => run(onFrame, { time }),
     stop() {
       stopped = true;
+      audio.removeEventListener("statechange", allowed);
+      if (quiet === speaker) tellQuiet(null);
       for (const one of playing) one.stop();
       speaker.disconnect();
       run(onFrame, { time: 0 }); // back to how it was
