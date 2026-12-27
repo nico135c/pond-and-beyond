@@ -155,3 +155,14 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Your duck: name, colours, gender, traits and chat
+save.json
+
+# The things you add are only yours. Everyone starts with the bed and food.
+/public/things/*
+!/public/things/bed/
+!/public/things/food/
+
+# In case the key is saved without the dot again
+/env

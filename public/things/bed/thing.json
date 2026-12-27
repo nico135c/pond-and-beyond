@@ -1,0 +1,15 @@
+{
+  "name": "Bed",
+  "x": -5,
+  "z": -2,
+  "radius": 1.1,
+  "height": 0.22,
+  "uses": {
+    "sleep": {
+      "text": "go to bed",
+      "pose": "sleep",
+      "seconds": 15,
+      "effects": { "sleep": 70, "food": -10 }
+    }
+  }
+}

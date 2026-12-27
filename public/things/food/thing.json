@@ -1,0 +1,14 @@
+{
+  "name": "Bowl of seeds",
+  "x": -4.5,
+  "z": 3.5,
+  "radius": 0.45,
+  "uses": {
+    "eat": {
+      "text": "eat some seeds",
+      "pose": "eat",
+      "seconds": 6,
+      "effects": { "food": 50 }
+    }
+  }
+}
